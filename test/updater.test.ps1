@@ -75,6 +75,27 @@ try {
     else { Fail "scheduled task run result $($info.LastTaskResult)" }
     Unregister-ScheduledTask -TaskName 'FingerprintGuardUpdate' -Confirm:$false
   }
+  # 4. release.ps1 does a full release against a throwaway origin.
+  $relOrigin = Join-Path $T 'rel-origin.git'; $rel = Join-Path $T 'rel'
+  G init -q --bare $relOrigin
+  G clone -q $origin $rel
+  G -C $rel checkout -q -B main origin/main
+  G -C $rel remote set-url origin $relOrigin
+  G -C $rel push -q origin main --tags
+  $ErrorActionPreference = 'Continue'
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rel 'release.ps1') patch *> (Join-Path $T 'release.log')
+  $relCode = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  $expected = '1.3.1'
+  $remoteTag = & git -C $rel ls-remote --tags $relOrigin "refs/tags/v$expected"
+  if ($relCode -eq 0 -and (Ver $rel) -eq $expected -and $remoteTag) { Pass "release.ps1 bumps, tags and pushes v$expected" }
+  else { Fail "release.ps1 (exit $relCode): $(Get-Content (Join-Path $T 'release.log') -Raw)" }
+
+  $ErrorActionPreference = 'Continue'
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rel 'release.ps1') $expected *> $null
+  $dupCode = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  if ($dupCode -ne 0) { Pass 'release.ps1 refuses an existing version' } else { Fail 'release.ps1 re-released an existing version' }
 } finally {
   Remove-Item -Recurse -Force $T -ErrorAction SilentlyContinue
 }

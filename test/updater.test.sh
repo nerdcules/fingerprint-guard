@@ -41,4 +41,14 @@ echo "  local edit" >> "$T/installed/README.md"; ( cd "$T/installed" && G commit
 if FPG_DIR="$T/installed" "$UPD" 2>/dev/null; then echo "diverged clone was overwritten"; exit 1; fi
 pass "never overwrites local commits"
 
+# release.sh does a full release against a throwaway origin.
+G init -q --bare "$T/rel-origin.git"
+G clone -q "$T/origin.git" "$T/rel" 2>/dev/null
+( cd "$T/rel" && G checkout -q -B main origin/main && G remote set-url origin "$T/rel-origin.git" && G push -q origin main --tags 2>/dev/null )
+( cd "$T/rel" && ./release.sh patch >/dev/null 2>&1 )
+REMOTE_TAG=$(G ls-remote --tags "$T/rel-origin.git" refs/tags/v1.3.1)
+if [ "$(ver "$T/rel")" = "1.3.1" ] && [ -n "$REMOTE_TAG" ]; then pass "release.sh bumps, tags and pushes v1.3.1"; else echo "release.sh failed"; exit 1; fi
+if ( cd "$T/rel" && ./release.sh 1.3.1 >/dev/null 2>&1 ); then echo "release.sh re-released an existing version"; exit 1; fi
+pass "release.sh refuses an existing version"
+
 echo "updater (bash): all checks passed"
