@@ -1,0 +1,53 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 6 * * 1'   # weekly, to catch newly published advisories
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Lint, dependencies, workflows, shell
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Security lint (unsafe DOM sinks, eval, risky patterns)
+        run: npm run lint
+      - name: Dependency audit
+        run: npm audit --audit-level=moderate
+      - name: Install scanners (pinned)
+        run: pipx install zizmor==1.33.1 && pipx install shellcheck-py==0.12.0.1
+      - name: GitHub Actions audit (zizmor)
+        run: zizmor --offline --min-severity medium .github/workflows
+      - name: Shell scripts (shellcheck)
+        run: shellcheck -S warning release.sh updater/*.sh scripts/*.sh test/*.sh
+
+  powershell:
+    name: PowerShell analysis
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Force -Scope CurrentUser
+          $results = Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error, Warning -ExcludeRule PSAvoidUsingWriteHost
+          $results | Format-Table -AutoSize RuleName, Severity, ScriptName, Line, Message
+          if ($results | Where-Object Severity -eq 'Error') { throw 'PSScriptAnalyzer found errors' }

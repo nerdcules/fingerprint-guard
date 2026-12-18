@@ -12,6 +12,7 @@ const MULTI_PART_SUFFIXES = new Set([
 ]);
 
 export function isIp(host) {
+  // eslint-disable-next-line security/detect-unsafe-regex -- fixed repetition counts; no backtracking blow-up
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':');
 }
 

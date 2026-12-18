@@ -3,17 +3,20 @@
 // (b) in "protect" mode, return blurred or generic values.
 //
 // The session seed and mode are set by tiny files that run just before this one
-// (seeds/seed-N.js and flag-*.js), chosen by the service worker.
+// (8 of seeds/b-NNN.js, then flag-*.js), chosen by the service worker.
 (() => {
   'use strict';
 
   const MODE_KEY = Symbol.for('fpg.mode');
   const SEED_KEY = Symbol.for('fpg.seed');
   let mode = 'protect';
-  let sessionSeed = 0x9e3779b9;
+  // Session key: 8 bytes, set by 8 of the 256 tiny seed files the service worker
+  // picked at random this browser session (the page can't see which).
+  let sessionKey = '';
   try {
     if (globalThis[MODE_KEY]) mode = globalThis[MODE_KEY];
-    if (globalThis[SEED_KEY]) sessionSeed = globalThis[SEED_KEY] >>> 0;
+    const parts = globalThis[SEED_KEY];
+    if (Array.isArray(parts)) sessionKey = parts.slice(0, 16).join('.');
     delete globalThis[MODE_KEY];
     delete globalThis[SEED_KEY];
   } catch { /* ignore */ }
@@ -43,7 +46,7 @@
   }
   let siteHost = '';
   try { siteHost = location.hostname || (window.top !== window ? '' : ''); } catch { /* ignore */ }
-  const siteSeed = (hashStr(registrable(siteHost)) ^ sessionSeed) >>> 0;
+  const siteSeed = hashStr(registrable(siteHost) + '|' + sessionKey, hashStr(sessionKey + '|fpg')) >>> 0;
   function rng(seed) {
     let a = seed >>> 0;
     return () => {
@@ -65,7 +68,9 @@
     const stack = (new Err()).stack || '';
     const lines = stack.split('\n');
     for (const l of lines) {
+      if (l.length > 2048) continue; // bounds the regex below on hostile, huge script URLs
       if (l.includes('chrome-extension://') || l.includes('moz-extension://')) continue;
+      // eslint-disable-next-line security/detect-unsafe-regex -- input capped at 2048 chars above
       const m = l.match(/((?:https?|file):\/\/[^\s()]+?)(?::\d+){1,2}\)?\s*$/);
       if (m) {
         const url = m[1];

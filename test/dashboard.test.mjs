@@ -21,9 +21,10 @@ assert.equal(match('cdn.eu.acme.io'), 'invasive');
 assert.equal(match('b.com'), 'general');
 assert.equal(match('x.mine.dev'), 'yours');
 assert.equal(match('example.org'), null);
-assert.deepEqual(domainsToBlock({ invasive: ['a'], general: ['b'], repo: ['c'] }, 'invasive').sort(), ['a', 'c']);
-assert.equal(domainsToBlock({ invasive: ['a'], general: ['b'], repo: [] }, 'all').length, 2);
-assert.equal(domainsToBlock({ invasive: ['a'] }, 'off').length, 0);
+assert.deepEqual(domainsToBlock({ invasive: ['a.io'], general: ['b.io'], repo: ['c.io'] }, 'invasive').sort(), ['a.io', 'c.io']);
+assert.equal(domainsToBlock({ invasive: ['a.io'], general: ['b.io'], repo: [] }, 'all').length, 2);
+assert.deepEqual(domainsToBlock({ invasive: ['ok.io', 'bad domain', '*.x.com'] }, 'invasive'), ['ok.io'], 'invalid list entries never reach block rules');
+assert.equal(domainsToBlock({ invasive: ['a.io'] }, 'off').length, 0);
 
 // History summary
 const now = Date.parse('2026-12-18T12:00:00Z');

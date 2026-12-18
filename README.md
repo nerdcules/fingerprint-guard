@@ -125,7 +125,7 @@ History is kept on your device only, for up to 90 days or 5,000 pages. It stores
 ```mermaid
 flowchart LR
   subgraph Page["Web page (each frame)"]
-    S["seed-N.js + flag-protect/observe.js"] --> I["injected.js<br/>(MAIN world, document_start)"]
+    S["8 random seed files + flag-protect/observe.js"] --> I["injected.js<br/>(MAIN world, document_start)"]
     P["Page scripts"] -- "canvas, WebGL, audio…" --> I
   end
   I -- "batched events" --> B["bridge.js"] --> SW
@@ -150,6 +150,10 @@ flowchart LR
   - Visits were recorded in history, and the 377-domain list block rule was installed.
   - Self-update: running v0.2.9 → updater pulled v0.3.0 → the extension detected it on disk → reloaded → running v0.3.0, enabled, no errors.
   - The dashboard rendered in light and dark mode, with working tooltips.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for the threat model, the mitigations and the automated checks: security lint, `npm audit`, CodeQL, zizmor, shellcheck, PSScriptAnalyzer and end-to-end attack tests. Releases are blocked unless all of them pass.
 
 ## Limits
 

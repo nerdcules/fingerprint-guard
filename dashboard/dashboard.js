@@ -1,6 +1,7 @@
 import { getHistory, summarise, clearHistory, LEVELS } from '../src/lib/history.js';
 import { getSettings } from '../src/lib/settings.js';
 import { getLists, domainsToBlock } from '../src/lib/lists.js';
+import { safeGithubUrl } from '../src/lib/validate.js';
 
 const $ = (id) => document.getElementById(id);
 const LEVEL_LABEL = { low: 'Light', moderate: 'Some', likely: 'Likely', aggressive: 'Aggressive' };
@@ -195,7 +196,7 @@ async function render() {
     el('dt', {}, 'Running'), el('dd', {}, 'v' + running),
     el('dt', {}, 'On disk'), el('dd', {}, updateStatus.onDisk ? 'v' + updateStatus.onDisk : '—'),
     el('dt', {}, 'Latest on GitHub'), el('dd', {}, updateStatus.remote
-      ? (updateStatus.remoteUrl ? el('a', { href: updateStatus.remoteUrl, target: '_blank', rel: 'noopener' }, 'v' + updateStatus.remote) : 'v' + updateStatus.remote)
+      ? (safeGithubUrl(updateStatus.remoteUrl) ? el('a', { href: safeGithubUrl(updateStatus.remoteUrl), target: '_blank', rel: 'noopener noreferrer' }, 'v' + updateStatus.remote) : 'v' + updateStatus.remote)
       : '—'),
     el('dt', {}, 'Channel'), el('dd', {}, settings.updateChannel === 'main' ? 'Every commit' : 'Releases only'),
     el('dt', {}, 'Repo'), el('dd', { class: 'mono' }, settings.updateRepo ? `${settings.updateRepo} (${settings.updateBranch})` : 'not set'),

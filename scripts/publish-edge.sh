@@ -3,6 +3,8 @@
 # (Edge Add-ons REST API v1.1). Needs EDGE_PRODUCT_ID, EDGE_CLIENT_ID, EDGE_API_KEY.
 set -euo pipefail
 ZIP="$1"
+[ -n "${EDGE_API_KEY:-}" ] && echo "::add-mask::${EDGE_API_KEY}"
+trap 'rm -f upload.h publish.h' EXIT
 API="https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}"
 H=(-H "Authorization: ApiKey ${EDGE_API_KEY}" -H "X-ClientID: ${EDGE_CLIENT_ID}")
 
@@ -22,13 +24,13 @@ wait_for() { # $1 = status URL, $2 = label
 }
 
 echo "Uploading $ZIP"
-curl -sS -D upload.h -o /dev/null -w '%{http_code}\n' "${H[@]}" -H "Content-Type: application/zip" -X POST -T "$ZIP" "$API/submissions/draft/package" | grep -q '^202$' \
-  || { echo "::error::upload not accepted"; cat upload.h; exit 1; }
+code=$(curl -sS -D upload.h -o /dev/null -w '%{http_code}' "${H[@]}" -H "Content-Type: application/zip" -X POST -T "$ZIP" "$API/submissions/draft/package")
+[ "$code" = "202" ] || { echo "::error::upload not accepted (HTTP $code)"; exit 1; }
 wait_for "$API/submissions/draft/package/operations/$(op_from_headers upload.h)" "Package upload"
 
 echo "Submitting for publication"
 notes=$(node -e 'console.log(JSON.stringify({notes: process.env.RELEASE_NOTES || "Update"}))')
-curl -sS -D publish.h -o /dev/null -w '%{http_code}\n' "${H[@]}" -H "Content-Type: application/json" -X POST -d "$notes" "$API/submissions" | grep -q '^202$' \
-  || { echo "::error::publish not accepted"; cat publish.h; exit 1; }
+code=$(curl -sS -D publish.h -o /dev/null -w '%{http_code}' "${H[@]}" -H "Content-Type: application/json" -X POST -d "$notes" "$API/submissions")
+[ "$code" = "202" ] || { echo "::error::publish not accepted (HTTP $code)"; exit 1; }
 wait_for "$API/submissions/operations/$(op_from_headers publish.h)" "Submission"
 echo "Submitted to Edge Add-ons; Microsoft's review usually takes a few days."

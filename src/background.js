@@ -4,8 +4,10 @@ import { classifyScripts, scorePage, correlateDestinations, explain, LEVEL_TEXT,
 import { getLists, updateLists, makeMatcher, domainsToBlock } from './lib/lists.js';
 import { checkForUpdates } from './lib/updater.js';
 import { upsertVisit } from './lib/history.js';
+import { sanitizeEvents, sanitizeDomainList, isValidDomain, isValidSite } from './lib/validate.js';
 
-const SEED_COUNT = 32;
+const SEED_FILES = 256;  // src/content/seeds/b-000.js … b-255.js
+const SEED_PICKS = 8;    // 8 distinct picks ≈ 2^63 possible session keys
 const LEVEL_COLOURS = { none: '#6b7280', low: '#16a34a', moderate: '#ca8a04', likely: '#ea580c', aggressive: '#dc2626' };
 const LIST_REFRESH_MIN = 24 * 60;
 const UPDATE_CHECK_MIN = 15;              // disk check (cheap)
@@ -17,12 +19,15 @@ const REMOTE_CHECK_MS = 6 * 3600 * 1000;  // GitHub check
 // ---------------------------------------------------------------------------
 async function syncContentScripts({ newSeed = false } = {}) {
   const s = await getSettings();
-  let { seedIndex } = await chrome.storage.session.get('seedIndex');
-  if (newSeed || seedIndex === undefined) {
-    seedIndex = crypto.getRandomValues(new Uint32Array(1))[0] % SEED_COUNT;
-    await chrome.storage.session.set({ seedIndex });
+  let { seedPick } = await chrome.storage.session.get('seedPick');
+  if (newSeed || !Array.isArray(seedPick) || seedPick.length !== SEED_PICKS) {
+    const picks = new Set();
+    const rnd = new Uint32Array(1);
+    while (picks.size < SEED_PICKS) { crypto.getRandomValues(rnd); picks.add(rnd[0] % SEED_FILES); }
+    seedPick = [...picks];
+    await chrome.storage.session.set({ seedPick });
   }
-  const seedFile = `src/content/seeds/seed-${seedIndex}.js`;
+  const seedFiles = seedPick.map(i => `src/content/seeds/b-${String(i).padStart(3, '0')}.js`);
   const flag = (m) => (m === 'observe' ? 'src/content/flag-observe.js' : 'src/content/flag-protect.js');
   const base = { runAt: 'document_start', allFrames: true, world: 'MAIN', matchOriginAsFallback: true, persistAcrossSessions: true };
 
@@ -34,10 +39,10 @@ async function syncContentScripts({ newSeed = false } = {}) {
     id: 'fpg-default',
     matches: ['<all_urls>'],
     excludeMatches: [...bySite.protect, ...bySite.observe],
-    js: [seedFile, flag(s.defaultMode), 'src/content/injected.js']
+    js: [...seedFiles, flag(s.defaultMode), 'src/content/injected.js']
   }];
   for (const m of ['protect', 'observe']) {
-    if (bySite[m].length) scripts.push({ ...base, id: `fpg-${m}`, matches: bySite[m], js: [seedFile, flag(m), 'src/content/injected.js'] });
+    if (bySite[m].length) scripts.push({ ...base, id: `fpg-${m}`, matches: bySite[m], js: [...seedFiles, flag(m), 'src/content/injected.js'] });
   }
   if (!scripts[0].excludeMatches.length) delete scripts[0].excludeMatches;
 
@@ -49,15 +54,15 @@ async function syncContentScripts({ newSeed = false } = {}) {
 async function syncBlockRules() {
   const s = await getSettings();
   const lists = await getLists();
-  const trusted = Object.entries(s.sites).filter(([, m]) => m === 'observe').map(([d]) => d);
+  const trusted = Object.entries(s.sites).filter(([, m]) => m === 'observe').map(([d]) => d).filter(isValidSite);
   const except = trusted.length ? { excludedInitiatorDomains: trusted } : {};
   const types = ['script', 'xmlhttprequest', 'ping', 'sub_frame'];
   const addRules = [];
-  const listDomains = domainsToBlock(lists, s.listBlocking);
+  const listDomains = sanitizeDomainList(domainsToBlock(lists, s.listBlocking));
   if (listDomains.length) {
     addRules.push({ id: 1, priority: 1, action: { type: 'block' }, condition: { requestDomains: listDomains, domainType: 'thirdParty', resourceTypes: types, ...except } });
   }
-  s.blocked.forEach((domain, i) => addRules.push({
+  sanitizeDomainList(s.blocked).forEach((domain, i) => addRules.push({
     id: i + 2, priority: 1, action: { type: 'block' },
     condition: { requestDomains: [domain], domainType: 'thirdParty', resourceTypes: types, ...except }
   }));
@@ -132,7 +137,7 @@ const saveTimers = new Map();
 const historyTimers = new Map();
 
 function freshState(url) {
-  return { url, site: siteOf(url), visitId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, startedAt: Date.now(), apis: {}, requests: [], firstProbeAt: 0, lastProbeAt: 0, mode: null };
+  return { url, site: siteOf(url), visitId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, startedAt: Date.now(), apis: {}, requests: [], loadedScripts: [], firstProbeAt: 0, lastProbeAt: 0, mode: null };
 }
 
 async function getTab(tabId) {
@@ -155,6 +160,9 @@ function persistTab(tabId) {
 function resetTab(tabId, url) {
   const st = freshState(url);
   tabs.set(tabId, st);
+  // The mode is decided by our own registration at navigation time, never by
+  // what a page claims (pages can forge events).
+  getSettings().then(s => { st.mode = modeFor(s, st.site); persistTab(tabId); }).catch(() => {});
   chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
   persistTab(tabId);
   recordVisitSoon(tabId);
@@ -169,7 +177,9 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 function analyse(st) {
   const scripts = classifyScripts(st.apis, st.site, siteOf).map(s => {
     const host = s.script.startsWith('inline:') ? '' : hostOf(s.script);
-    return { ...s, known: s.thirdParty ? matcher(host) : null };
+    // A page can forge events, so only trust attributions to scripts we saw it load.
+    const verified = s.script.startsWith('inline:') || (st.loadedScripts || []).includes(s.script);
+    return { ...s, verified, known: s.thirdParty && verified ? matcher(host) : null };
   });
   const result = scorePage(st.apis, scripts);
   const destinations = correlateDestinations(st.requests, st.firstProbeAt, st.lastProbeAt, st.site, siteOf)
@@ -189,7 +199,7 @@ function recordVisitSoon(tabId) {
     upsertVisit({
       id: st.visitId, t: st.startedAt, site: st.site, score: a.score, level: a.level,
       cats: a.categories, mode: st.mode,
-      fp: a.scripts.filter(s => s.thirdParty && (s.confidence >= 0.7 || s.known)).map(s => ({ domain: s.domain, known: s.known })),
+      fp: a.scripts.filter(s => s.thirdParty && s.verified && (s.confidence >= 0.7 || s.known)).map(s => ({ domain: s.domain, known: s.known })),
       dests: a.destinations.filter(d => d.thirdParty).map(d => d.host).slice(0, 20)
     });
   }, 2000));
@@ -208,7 +218,7 @@ async function updateBadge(tabId, st) {
 // them once caught on enough different sites.
 // ---------------------------------------------------------------------------
 async function learn(st, culprits) {
-  culprits = culprits.filter(s => s.thirdParty && s.domain);
+  culprits = culprits.filter(s => s.thirdParty && s.verified && isValidDomain(s.domain));
   if (!culprits.length) return;
   const s = await getSettings();
   let changedBlocks = false;
@@ -230,22 +240,38 @@ async function learn(st, culprits) {
 
 const learnedScripts = new Map(); // tabId -> Set of script URLs already counted this page load
 
+const EXTENSION_ORIGIN = new URL(chrome.runtime.getURL('')).origin;
+// Privileged requests may only come from the extension's own pages (popup,
+// dashboard, settings), never from a content script running inside a website.
+const fromExtensionPage = (sender) => sender.id === chrome.runtime.id && (sender.origin === EXTENSION_ORIGIN || (sender.url || '').startsWith(EXTENSION_ORIGIN + '/'));
+const fromContentScript = (sender) => sender.id === chrome.runtime.id && !!sender.tab && !fromExtensionPage(sender);
+const PRIVILEGED = new Set(['get-tab', 'set-site-mode', 'block-domain', 'unblock-domain', 'settings-changed', 'update-lists-now', 'check-updates-now', 'reload-extension']);
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || typeof msg.type !== 'string') return false;
+  if (msg.type === 'fp-events' ? !fromContentScript(sender) : !(PRIVILEGED.has(msg.type) && fromExtensionPage(sender))) {
+    sendResponse({ ok: false, error: 'forbidden' });
+    return false;
+  }
   (async () => {
     await ready;
-    if (msg.type === 'fp-events' && sender.tab) {
+    if (msg.type === 'fp-events') {
       const tabId = sender.tab.id;
+      let frameOrigin = sender.origin;
+      if (!frameOrigin) { try { frameOrigin = new URL(sender.url).origin; } catch { frameOrigin = ''; } }
+      const events = sanitizeEvents(msg.events, frameOrigin);
+      if (!events.length) { sendResponse({ ok: true }); return; }
       const st = await getTab(tabId);
       if (!st.url && sender.tab.url) { st.url = sender.tab.url; st.site = siteOf(sender.tab.url); }
-      if (msg.isTop) st.mode = msg.mode;
-      for (const e of msg.events) {
+      for (const e of events) {
         if (!CATEGORIES[e.cat]) continue;
         const rec = (st.apis[e.api] ||= { cat: e.cat, n: 0, scripts: [], distinctFonts: 0 });
         rec.n += e.n;
         rec.distinctFonts = Math.max(rec.distinctFonts, e.distinctFonts || 0);
         for (const sc of e.scripts) if (!rec.scripts.includes(sc) && rec.scripts.length < 10) rec.scripts.push(sc);
       }
-      const t = msg.t || Date.now();
+      const now = Date.now();
+      const t = Number.isFinite(msg.t) && msg.t <= now && msg.t > now - 3600000 ? msg.t : now;
       st.firstProbeAt = st.firstProbeAt ? Math.min(st.firstProbeAt, t) : t;
       st.lastProbeAt = Math.max(st.lastProbeAt, Date.now());
       persistTab(tabId);
@@ -253,7 +279,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const analysis = await updateBadge(tabId, st);
       const done = learnedScripts.get(tabId) || new Set();
       learnedScripts.set(tabId, done);
-      const fresh = analysis.scripts.filter(x => !done.has(x.script) && (x.confidence >= 0.7 || (x.known && x.confidence >= 0.3)));
+      const fresh = analysis.scripts.filter(x => x.verified && !done.has(x.script) && (x.confidence >= 0.7 || (x.known && x.confidence >= 0.3)));
       if (fresh.length) {
         fresh.forEach(x => done.add(x.script));
         await learn(st, fresh);
@@ -275,6 +301,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         updateAvailable: !!updateStatus.updateAvailable
       });
     } else if (msg.type === 'set-site-mode') {
+      if (!isValidSite(msg.site) || ![null, 'protect', 'observe'].includes(msg.mode ?? null)) { sendResponse({ ok: false, error: 'invalid' }); return; }
       const s = await getSettings();
       if (msg.mode) s.sites[msg.site] = msg.mode; else delete s.sites[msg.site];
       await saveSettings({ sites: s.sites });
@@ -283,7 +310,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: true });
     } else if (msg.type === 'block-domain' || msg.type === 'unblock-domain') {
       const s = await getSettings();
-      const d = registrableDomain(msg.domain);
+      const d = registrableDomain(String(msg.domain || ''));
+      if (!isValidDomain(d)) { sendResponse({ ok: false, error: 'invalid domain' }); return; }
       s.blocked = s.blocked.filter(x => x !== d);
       if (msg.type === 'block-domain') s.blocked.push(d);
       await saveSettings({ blocked: s.blocked });
@@ -324,6 +352,15 @@ chrome.webRequest.onBeforeRequest.addListener((d) => {
   if (d.type === 'main_frame') {
     resetTab(d.tabId, d.url);
     learnedScripts.delete(d.tabId);
+    return;
+  }
+  if (d.type === 'script') {
+    let ref = null;
+    try { const u = new URL(d.url); ref = u.origin + u.pathname; } catch { /* ignore */ }
+    if (ref) getTab(d.tabId).then(st => {
+      st.loadedScripts ||= [];
+      if (!st.loadedScripts.includes(ref)) { if (st.loadedScripts.length >= 400) st.loadedScripts.shift(); st.loadedScripts.push(ref); persistTab(d.tabId); }
+    });
     return;
   }
   const looksLikeSend = d.method === 'POST' || SEND_TYPES.has(d.type) || (d.type === 'image' && d.url.length > 300);

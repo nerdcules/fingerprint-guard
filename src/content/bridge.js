@@ -4,6 +4,9 @@
   const EVT = 'fpg:9d3b6e2a-events';
   window.addEventListener(EVT, (e) => {
     e.stopImmediatePropagation();
+    // Pages can dispatch this event too: accept only a bounded JSON string here;
+    // the service worker validates the contents.
+    if (typeof e.detail !== 'string' || e.detail.length > 65536) return;
     let payload;
     try { payload = JSON.parse(e.detail); } catch { return; }
     if (!payload || !Array.isArray(payload.events)) return;
@@ -14,7 +17,7 @@
         isTop: window === window.top,
         t: payload.t,
         mode: payload.mode,
-        events: payload.events.slice(0, 100)
+        events: payload.events.slice(0, 50)
       }).catch(() => {});
     } catch { /* extension reloaded */ }
   }, true);

@@ -10,15 +10,24 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  security:
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
 
   release:
     name: GitHub Release
-    needs: ci
+    needs: [ci, security]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Tag must match manifest version
         run: |
           v=$(node -p "require('./manifest.json').version")
@@ -34,7 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/*.zip --verify-tag --generate-notes --title "Fingerprint Guard $GITHUB_REF_NAME"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: package
           path: dist/*.zip
@@ -49,8 +58,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: stores
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: package
           path: dist
@@ -70,13 +81,11 @@ jobs:
     runs-on: ubuntu-latest
     environment: stores
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: package
           path: dist
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
+      # Uses the runner's preinstalled Node (no setup-node: avoids cache poisoning in a publishing job).
       - run: npx --yes chrome-webstore-upload-cli@3 upload --source dist/*.zip --auto-publish
         env:
           EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}

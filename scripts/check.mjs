@@ -25,8 +25,9 @@ const referenced = [
 ].filter(Boolean);
 for (const f of referenced) ok(existsSync(join(root, f)), `missing file: ${f}`);
 
-const seeds = readdirSync(join(root, 'src/content/seeds')).filter(f => /^seed-\d+\.js$/.test(f));
-ok(seeds.length === 32, `expected 32 seed files, found ${seeds.length}`);
+const seeds = readdirSync(join(root, 'src/content/seeds')).filter(f => /^b-\d{3}\.js$/.test(f));
+ok(seeds.length === 256, `expected 256 seed files, found ${seeds.length}`);
+ok(readdirSync(join(root, 'src/content/seeds')).length === 256, 'unexpected files in src/content/seeds');
 
 const lists = JSON.parse(readFileSync(join(root, 'lists/disconnect-fingerprinting.json'), 'utf8'));
 ok(lists.invasive?.length > 100, 'bundled invasive list looks too small');

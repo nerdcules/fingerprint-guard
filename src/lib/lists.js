@@ -2,6 +2,7 @@
 // Sources: Disconnect's tracker list (the same one Firefox uses to block
 // fingerprinters) plus your own curated list in your GitHub repo.
 import { registrableDomain } from './domain.js';
+import { sanitizeDomainList, isValidRepo, isValidBranch } from './validate.js';
 
 export const DISCONNECT_URL = 'https://raw.githubusercontent.com/disconnectme/disconnect-tracking-protection/master/services.json';
 
@@ -20,8 +21,8 @@ export function parseDisconnect(json) {
     return [...out].sort();
   };
   const invasive = collect('FingerprintingInvasive');
-  if (!invasive.length) throw new Error('Disconnect list has no fingerprinting entries');
-  return { invasive, general: collect('FingerprintingGeneral') };
+  if (!sanitizeDomainList(invasive).length) throw new Error('Disconnect list has no fingerprinting entries');
+  return { invasive: sanitizeDomainList(invasive), general: sanitizeDomainList(collect('FingerprintingGeneral')) };
 }
 
 async function fetchJson(url) {
@@ -55,10 +56,10 @@ export async function updateLists(repo, branch) {
     next.general = d.general;
     next.source = 'Disconnect (live)';
   } catch (e) { next.errors.disconnect = String(e.message || e); }
-  if (repo) {
+  if (repo && isValidRepo(repo) && isValidBranch(branch || 'main')) {
     try {
       const own = await fetchJson(`https://raw.githubusercontent.com/${repo}/${branch || 'main'}/lists/fingerprinters.json`);
-      next.repo = (own.domains || []).map(d => String(d).toLowerCase()).filter(Boolean);
+      next.repo = sanitizeDomainList(own.domains);
     } catch (e) { next.errors.repo = String(e.message || e); }
   }
   next.updatedAt = Date.now();
@@ -88,5 +89,5 @@ export function domainsToBlock(lists, level) {
   if (level === 'off') return [];
   const out = new Set([...(lists.invasive || []), ...(lists.repo || [])]);
   if (level === 'all') (lists.general || []).forEach(d => out.add(d));
-  return [...out];
+  return sanitizeDomainList([...out]);
 }

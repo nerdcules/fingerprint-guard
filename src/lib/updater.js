@@ -3,6 +3,7 @@
 // releases with git. This module notices the newer files on disk and reloads
 // the extension onto them, and asks GitHub so the dashboard can say when an
 // update exists.
+import { isValidRepo, isValidBranch, safeGithubUrl } from './validate.js';
 
 export function compareVersions(a, b) {
   const pa = String(a || '0').replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
@@ -12,6 +13,13 @@ export function compareVersions(a, b) {
     if (d) return d > 0 ? 1 : -1;
   }
   return 0;
+}
+
+// Versions from the network are shown in the UI and compared: accept x.y.z only.
+function cleanVersion(v) {
+  const s = String(v || '').replace(/^v/, '');
+  if (!/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(s)) throw new Error('Unexpected version format');
+  return s;
 }
 
 async function getJson(url) {
@@ -28,12 +36,14 @@ export async function versionOnDisk() {
 
 // The newest version on GitHub for the chosen channel.
 export async function latestRemote(repo, channel, branch) {
+  branch = branch || 'main';
+  if (!isValidRepo(repo) || !isValidBranch(branch)) throw new Error('Invalid repo or branch setting');
   if (channel === 'main') {
-    const m = await getJson(`https://raw.githubusercontent.com/${repo}/${branch || 'main'}/manifest.json`);
-    return { version: m.version, url: `https://github.com/${repo}/commits/${branch || 'main'}` };
+    const m = await getJson(`https://raw.githubusercontent.com/${repo}/${branch}/manifest.json`);
+    return { version: cleanVersion(m.version), url: `https://github.com/${repo}/commits/${branch}` };
   }
   const r = await getJson(`https://api.github.com/repos/${repo}/releases/latest`);
-  return { version: String(r.tag_name || '').replace(/^v/, ''), url: r.html_url, publishedAt: r.published_at };
+  return { version: cleanVersion(r.tag_name), url: safeGithubUrl(r.html_url), publishedAt: r.published_at };
 }
 
 export async function checkForUpdates(settings, { remote = true } = {}) {

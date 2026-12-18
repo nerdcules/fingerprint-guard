@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, dirname, extname } from 'node:path';
+import { join, dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
@@ -22,7 +22,11 @@ const check = (name, fn) => { fn(); passed++; console.log('  ✓ ' + name); };
 const server = createServer(async (req, res) => {
   if (req.method === 'POST') { req.resume(); res.writeHead(204).end(); return; }
   try {
-    const body = await readFile(join(root, 'test', decodeURIComponent(new URL(req.url, 'http://x').pathname)));
+    // Resolve and confine to test/ so encoded "../" can't escape the folder.
+    const base = resolve(root, 'test');
+    const file = resolve(base, '.' + decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    if (!file.startsWith(base + sep)) { res.writeHead(403).end(); return; }
+    const body = await readFile(file);
     res.writeHead(200, { 'content-type': extname(req.url) === '.html' ? 'text/html' : 'application/octet-stream' }).end(body);
   } catch { res.writeHead(404).end(); }
 }).listen(PORT);
@@ -106,13 +110,49 @@ try {
   const rules = await ext.evaluate(() => chrome.declarativeNetRequest.getDynamicRules());
   check('known-fingerprinter block rule installed', () => assert.ok(rules.some(r => r.id === 1 && r.condition.requestDomains.length > 100)));
 
-  // 6. Trust mode gives real values back.
+  // 5b. With network access (CI), the live list download must work under the
+  //     extension's Content Security Policy.
+  if (process.env.CI) {
+    const r = await send({ type: 'update-lists-now' });
+    check('live tracker lists download under the CSP', () => {
+      assert.ok(!r.lists.errors?.disconnect, `Disconnect: ${r.lists.errors?.disconnect}`);
+      assert.equal(r.lists.source, 'Disconnect (live)');
+    });
+    const u = await send({ type: 'check-updates-now' });
+    check('GitHub update check works under the CSP', () => assert.ok(!/Refused|CSP|Failed to fetch/i.test(u.status.error || ''), u.status.error));
+  }
+
+  // 6. A page can forge events. They must not get a domain learned or blocked,
+  //    and unknown API names must be dropped.
+  await fingerprint(page, A);
+  await page.evaluate(() => {
+    const evt = 'fpg:9d3b6e2a-events';
+    const scripts = ['https://evil-forged.example/fp.js'];
+    const events = ['canvas.toDataURL', 'webgl.unmaskedRenderer', 'audio.offlineRender', 'media.enumerateDevices', 'nav.hardwareConcurrency']
+      .map(api => ({ api, cat: { 'canvas.toDataURL': 'canvas', 'webgl.unmaskedRenderer': 'webgl', 'audio.offlineRender': 'audio', 'media.enumerateDevices': 'media', 'nav.hardwareConcurrency': 'hardware' }[api], n: 5, scripts }));
+    events.push({ api: 'evil.api', cat: 'canvas', n: 1, scripts });
+    for (let i = 0; i < 3; i++) window.dispatchEvent(new CustomEvent(evt, { detail: JSON.stringify({ t: Date.now(), mode: 'observe', events }) }));
+  });
+  await sleep(1500);
+  const forged = await send({ type: 'get-tab', tabId });
+  const evil = forged.analysis.scripts.find(x => x.script.startsWith('https://evil-forged.example'));
+  check('forged script attributions are marked unverified', () => assert.ok(!evil || evil.verified === false));
+  check('unknown API names from a page are dropped', () => assert.ok(!('evil.api' in forged.apis)));
+  check('a forged mode claim is ignored', () => assert.equal(forged.mode, 'protect'));
+  const { learned = {} } = await ext.evaluate(() => chrome.storage.local.get('learned'));
+  check('forged events never reach the learned-tracker list', () => assert.ok(!('evil-forged.example' in learned)));
+  const blockAttempt = await page.evaluate(async () => {
+    try { return typeof chrome !== 'undefined' && chrome.runtime ? 'has-api' : 'no-api'; } catch { return 'no-api'; }
+  });
+  check('pages have no route to the extension\'s messaging', () => assert.equal(blockAttempt, 'no-api'));
+
+  // 7. Trust mode gives real values back.
   await send({ type: 'set-site-mode', site: 'localhost', mode: 'observe' });
   await sleep(500);
   const t1 = await fingerprint(page, A);
   check('trust mode returns the real fingerprint', () => assert.equal(t1.hash, base.hash));
 
-  // 7. Pages render without errors.
+  // 8. Pages render without errors.
   for (const path of ['dashboard/dashboard.html', 'popup/popup.html?tab=' + tabId]) {
     const pg = await ctx.newPage();
     const errors = [];
