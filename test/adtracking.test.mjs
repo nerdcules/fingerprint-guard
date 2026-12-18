@@ -65,11 +65,11 @@ for (const utm of [false, true]) {
 // Advertising list: platforms that serve normal content are never blocked wholesale
 const snap = JSON.parse(readFileSync(new URL('../lists/disconnect.json', import.meta.url)));
 assert.ok(snap.advertising.length > 1000, 'bundled advertising list present');
-const ad = adDomainsToBlock(snap, ['taboola.com']);
-for (const d of NEVER_BLOCK_DOMAINS) assert.ok(!ad.includes(d), `${d} must not be blocked wholesale`);
-assert.ok(!ad.includes('taboola.com'), 'allowed domains are skipped');
-assert.ok(ad.includes('doubleclick.net'));
-for (const core of ['google.com', 'facebook.com', 'youtube.com', 'microsoft.com', 'amazon.com', 'apple.com']) assert.ok(!ad.includes(core), `${core} never blocked wholesale`);
+const ad = new Set(adDomainsToBlock(snap, ['taboola.com']));
+for (const d of NEVER_BLOCK_DOMAINS) assert.ok(!ad.has(d), `${d} must not be blocked wholesale`);
+assert.ok(!ad.has('taboola.com'), 'allowed domains are skipped');
+assert.ok(ad.has('doubleclick.net'));
+for (const core of ['google.com', 'facebook.com', 'youtube.com', 'microsoft.com', 'amazon.com', 'apple.com']) assert.ok(!ad.has(core), `${core} never blocked wholesale`);
 const parsed = parseDisconnect({ categories: { FingerprintingInvasive: [{ A: { 'https://a.io': ['a.io'] } }], Advertising: [{ B: { 'https://b.io': ['b.io', 'bad domain'] } }] } });
 assert.deepEqual(parsed.advertising, ['b.io']);
 
