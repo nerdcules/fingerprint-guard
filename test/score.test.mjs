@@ -57,7 +57,7 @@ const page = 'shop.example.co.uk';
   assert.equal(dests[0].host, 'api.fpcollector.io');
   assert.equal(dests[0].thirdParty, true);
   const reasons = explain(r, scripts, dests);
-  assert.ok(reasons.some(x => x.includes('api.fpcollector.io')));
+  assert.ok(reasons.some(x => x.startsWith('Data sent to third parties') && x.split(': ')[1].split(', ').includes('api.fpcollector.io')));
 }
 
 console.log('score tests passed');

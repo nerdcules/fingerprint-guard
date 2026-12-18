@@ -135,7 +135,8 @@ try {
   });
   await sleep(1500);
   const forged = await send({ type: 'get-tab', tabId });
-  const evil = forged.analysis.scripts.find(x => x.script.startsWith('https://evil-forged.example'));
+  const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
+  const evil = forged.analysis.scripts.find(x => hostOf(x.script) === 'evil-forged.example');
   check('forged script attributions are marked unverified', () => assert.ok(!evil || evil.verified === false));
   check('unknown API names from a page are dropped', () => assert.ok(!('evil.api' in forged.apis)));
   check('a forged mode claim is ignored', () => assert.equal(forged.mode, 'protect'));
