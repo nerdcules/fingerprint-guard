@@ -28,6 +28,7 @@ async function render() {
   $('updateRepo').value = s.updateRepo;
   $('updateBranch').value = s.updateBranch;
   $('autoReload').checked = s.autoReload;
+  $('updateChannel').value = s.updateChannel;
 
   const sites = Object.entries(s.sites).sort();
   $('sites').replaceChildren(...(sites.length ? sites.map(([d, m]) => row(d, m === 'observe' ? 'Trusted (observe only)' : 'Protected', [
@@ -62,6 +63,7 @@ $('updateRepo').onchange = async (e) => {
   await saveSettings({ updateRepo: v });
 };
 $('updateBranch').onchange = async (e) => { await saveSettings({ updateBranch: e.target.value.trim() || 'main' }); };
+$('updateChannel').onchange = async (e) => { await saveSettings({ updateChannel: e.target.value }); await chrome.runtime.sendMessage({ type: 'check-updates-now' }); };
 $('autoReload').onchange = async (e) => { await saveSettings({ autoReload: e.target.checked }); };
 $('clearLearned').onclick = async () => { await saveSettings({ learned: {} }); render(); };
 $('export').onclick = async () => {

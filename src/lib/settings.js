@@ -6,6 +6,7 @@ export const DEFAULTS = Object.freeze({
   blockWebRTCLeak: true,       // stop WebRTC exposing local IPs
   updateRepo: 'nerdcules/fingerprint-guard', // GitHub owner/repo for code + your own list
   updateBranch: 'main',
+  updateChannel: 'release',   // 'release': tagged, CI-tested releases | 'main': every commit
   autoReload: true,            // reload onto new code once the updater has pulled it
   sites: {},                   // { 'example.com': 'protect' | 'observe' }
   blocked: [],                 // domains whose scripts are blocked (third-party only)

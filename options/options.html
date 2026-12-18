@@ -32,6 +32,11 @@
       <label class="row"><span style="min-width:13px"></span><span><b>GitHub repo</b> (owner/repo) and branch<br>
         <input id="updateRepo" placeholder="owner/repo" style="width:16em"> <input id="updateBranch" placeholder="main" style="width:6em"><br>
         <span class="hint">Checked for new versions and for your own list at <code>lists/fingerprinters.json</code>.</span></span></label>
+      <label class="row"><span style="min-width:13px"></span><span><b>Update channel</b><br>
+        <select id="updateChannel">
+          <option value="release">Releases only (recommended — tagged versions that passed CI)</option>
+          <option value="main">Every commit on the branch</option>
+        </select><br><span class="hint">Match this to the updater on your machine: <code>FPG_CHANNEL</code> (Linux) or <code>-Channel</code> (Windows).</span></span></label>
       <label class="row"><input type="checkbox" id="autoReload"> <span><b>Reload automatically when the updater has pulled new code</b></span></label>
     </div>
 

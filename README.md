@@ -66,6 +66,41 @@ flowchart LR
 - **Safety**: the updater never merges or overwrites local commits. Set `FPG_REQUIRE_SIGNED=1` (in the systemd unit's `Environment=` line) to refuse any commit that isn't signed by a key git trusts. That's worth doing, because this extension can see every page.
 - **Tracker lists**: Disconnect's fingerprinting categories are fetched daily, with a bundled snapshot for first run or offline use. Add your own domains to `lists/fingerprinters.json` in your repo; they're picked up daily and blocked.
 
+## Releasing
+
+```bash
+./release.sh            # patch: 0.2.0 → 0.2.1   (also: minor, major, or an exact x.y.z)
+```
+
+On Windows, use `.\release.ps1`. The script checks that you're on an up-to-date, clean `main`. It bumps `manifest.json`, runs the checks and unit tests, commits, tags `vX.Y.Z` and pushes. Then GitHub Actions takes over:
+
+```mermaid
+flowchart LR
+  R["./release.sh"] --> T["tag vX.Y.Z"]
+  T --> CI["CI: static checks · unit tests · updater tests (Linux + Windows) · end-to-end in Chrome"]
+  CI --> GR["GitHub Release + zip"]
+  GR --> U["Your machines: updater pulls the tag → extension reloads"]
+  GR -. "optional" .-> E["Edge Add-ons"]
+  GR -. "optional" .-> C["Chrome Web Store"]
+```
+
+- **CI** runs on every push and pull request: `.github/workflows/ci.yml`.
+- **A release** only happens if CI passes on the tag and the tag matches `manifest.json`: `.github/workflows/release.yml`.
+- **The updater's default channel is `release`.** Your browser only ever moves to a tagged version that passed CI; commits on `main` are ignored. To follow every commit instead, set `FPG_CHANNEL=main` (Linux) or pass `-Channel main` (Windows), and choose "Every commit" in Settings.
+- **To sign releases**, run `git config tag.gpgSign true`, then set `FPG_REQUIRE_SIGNED=1` on the updater.
+
+### Optional: store publishing
+
+Releases can also go to the stores automatically. This is off until you configure it. The first submission to each store must be made by hand.
+
+- **Edge Add-ons**, which also reaches Edge on Android:
+  1. Submit once in Partner Center.
+  2. Under Publish API, create API credentials.
+  3. In the GitHub repo, set the variable `EDGE_PRODUCT_ID` and the secrets `EDGE_CLIENT_ID` and `EDGE_API_KEY`.
+- **Chrome Web Store**: set the variable `CHROME_EXTENSION_ID` and the secrets `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET` and `CHROME_REFRESH_TOKEN`.
+
+Both jobs run in a `stores` environment, so you can require approval before anything is published (Settings → Environments → `stores` → Required reviewers).
+
 ## Using it
 
 - **Popup**: the score, the reasons, the scripts and the data destinations for the current page, plus a per-site mode:
@@ -106,7 +141,10 @@ flowchart LR
 
 ## Tests
 
-- `node test/score.test.mjs` and `node test/dashboard.test.mjs`: scoring, classification, destinations, domains, list parsing and matching, version compare, history aggregation.
+- `npm run check`: manifest, referenced files, syntax, bundled data.
+- `npm test`: scoring, classification, destinations, domains, list parsing and matching, version compare, history aggregation.
+- `bash test/updater.test.sh` and `test\updater.test.ps1`: updater channels, no downgrades, signature checks, never overwriting local commits. On Windows it also tests the scheduled task.
+- `npm run test:e2e`: loads the extension in real Chrome and checks protection, trust mode, scoring, history, blocking rules and the pages.
 - End-to-end in Chrome 158:
   - Protect mode changed fingerprint values; the hash was stable per site and different across sites; Trust gave the real values back.
   - Visits were recorded in history, and the 377-domain list block rule was installed.

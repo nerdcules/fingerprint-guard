@@ -194,7 +194,10 @@ async function render() {
   $('updInfo').replaceChildren(
     el('dt', {}, 'Running'), el('dd', {}, 'v' + running),
     el('dt', {}, 'On disk'), el('dd', {}, updateStatus.onDisk ? 'v' + updateStatus.onDisk : '—'),
-    el('dt', {}, 'Latest on GitHub'), el('dd', {}, updateStatus.remote ? 'v' + updateStatus.remote : '—'),
+    el('dt', {}, 'Latest on GitHub'), el('dd', {}, updateStatus.remote
+      ? (updateStatus.remoteUrl ? el('a', { href: updateStatus.remoteUrl, target: '_blank', rel: 'noopener' }, 'v' + updateStatus.remote) : 'v' + updateStatus.remote)
+      : '—'),
+    el('dt', {}, 'Channel'), el('dd', {}, settings.updateChannel === 'main' ? 'Every commit' : 'Releases only'),
     el('dt', {}, 'Repo'), el('dd', { class: 'mono' }, settings.updateRepo ? `${settings.updateRepo} (${settings.updateBranch})` : 'not set'),
     el('dt', {}, 'Last checked'), el('dd', {}, fmtTime(updateStatus.checkedAt)),
     el('dt', {}, 'Last updated'), el('dd', {}, updateStatus.lastUpdatedAt ? `${fmtTime(updateStatus.lastUpdatedAt)} → v${updateStatus.lastUpdatedTo}` : '—'));
@@ -209,7 +212,7 @@ async function render() {
     $('bannerAction').onclick = () => chrome.runtime.sendMessage({ type: 'reload-extension' });
     banner.classList.add('show');
   } else if (updateStatus.updateAvailable) {
-    $('updateBannerText').textContent = `Version v${updateStatus.remote} is on GitHub. The updater will fetch it on its next run (or run updater/fpg-update.sh now).`;
+    $('updateBannerText').textContent = `Version v${updateStatus.remote} is on GitHub. The updater will fetch it on its next run (or run the updater now).`;
     $('bannerAction').textContent = 'Check again';
     $('bannerAction').onclick = checkNow;
     banner.classList.add('show');

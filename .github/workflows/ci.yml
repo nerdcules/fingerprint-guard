@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (Linux + Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Static checks
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+      - name: Updater tests (bash)
+        run: bash test/updater.test.sh
+      - name: End-to-end in Chrome
+        run: npm run test:e2e
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - name: Build package
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fingerprint-guard
+          path: dist/*.zip
+          retention-days: 14
+
+  windows-updater:
+    name: Updater tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Windows PowerShell 5.1 (as used by the scheduled task)
+        shell: powershell
+        run: .\test\updater.test.ps1

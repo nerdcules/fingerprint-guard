@@ -8,6 +8,7 @@ import { compareVersions } from '../src/lib/updater.js';
 assert.equal(compareVersions('0.2.0', '0.1.9'), 1);
 assert.equal(compareVersions('0.2', '0.2.0'), 0);
 assert.equal(compareVersions('1.0.0', '1.0.10'), -1);
+assert.equal(compareVersions('v0.2.1', '0.2.0'), 1);
 
 // Lists
 const snap = JSON.parse(readFileSync(new URL('../lists/disconnect-fingerprinting.json', import.meta.url)));
