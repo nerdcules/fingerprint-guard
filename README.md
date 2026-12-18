@@ -47,6 +47,8 @@ Windows (a scheduled task for the current user):
 powershell -ExecutionPolicy Bypass -File .\updater\install-windows.ps1
 ```
 
+This runs `updater\fpg-update.ps1` at logon and every hour, and logs to `%LOCALAPPDATA%\FingerprintGuard\update.log`. To update straight away: `Start-ScheduledTask -TaskName FingerprintGuardUpdate`.
+
 ## How updating works
 
 ```mermaid
