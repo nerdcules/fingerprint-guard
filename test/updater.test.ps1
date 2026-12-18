@@ -102,3 +102,4 @@ try {
 
 if ($failures) { Write-Host "updater (Windows): $failures check(s) failed"; exit 1 }
 Write-Host 'updater (Windows): all checks passed'
+exit 0   # don't inherit the exit code of the last (deliberately failing) git/release call
