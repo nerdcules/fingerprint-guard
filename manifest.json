@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Fingerprint Guard",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Detects browser fingerprinting, shows which scripts do it and where the data goes, and blurs your fingerprint on sites you don't trust.",
   "minimum_chrome_version": "120",
   "permissions": [
