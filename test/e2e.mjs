@@ -30,7 +30,7 @@ const server = createServer(async (req, res) => {
 const profile = await mkdtemp(join(tmpdir(), 'fpg-e2e-'));
 const chrome = spawn(CHROME, [
   '--headless=new', '--no-sandbox', '--no-first-run', '--no-default-browser-check',
-  '--enable-unsafe-extension-debugging', `--remote-debugging-port=${CDP}`, `--user-data-dir=${profile}`, 'about:blank'
+  '--enable-unsafe-extension-debugging', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', `--remote-debugging-port=${CDP}`, `--user-data-dir=${profile}`, 'about:blank'
 ], { stdio: 'ignore' });
 
 let browser;
@@ -74,7 +74,11 @@ try {
 
   check('protect mode changes the fingerprint', () => assert.notEqual(p1.hash, base.hash));
   check('canvas is blurred', () => assert.notEqual(p1.fp.canvas, base.fp.canvas));
-  check('GPU name is generic', () => assert.match(String(p1.fp.gpuRenderer), /ANGLE \(|n\/a/));
+  if (base.fp.gpuRenderer && base.fp.gpuRenderer !== 'n/a') {
+    check('GPU name is replaced with a generic one', () => { assert.match(String(p1.fp.gpuRenderer), /^ANGLE \(/); assert.notEqual(p1.fp.gpuRenderer, base.fp.gpuRenderer); });
+  } else {
+    console.log('  - GPU check skipped: WebGL unavailable on this machine');
+  }
   check('CPU cores collapse to 4 or 8', () => assert.ok([4, 8].includes(p1.fp.cores)));
   check('fingerprint is stable on reload (same site, same session)', () => assert.equal(p1.hash, p2.hash));
   check('a different site gets a different canvas', () => assert.notEqual(p3.fp.canvas, p1.fp.canvas));
