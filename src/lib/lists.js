@@ -3,6 +3,7 @@
 // fingerprinters) plus your own curated list in your GitHub repo.
 import { registrableDomain } from './domain.js';
 import { sanitizeDomainList, isValidRepo, isValidBranch } from './validate.js';
+import { NEVER_BLOCK_DOMAINS } from './adtracking.js';
 
 export const DISCONNECT_URL = 'https://raw.githubusercontent.com/disconnectme/disconnect-tracking-protection/master/services.json';
 
@@ -22,7 +23,11 @@ export function parseDisconnect(json) {
   };
   const invasive = collect('FingerprintingInvasive');
   if (!sanitizeDomainList(invasive).length) throw new Error('Disconnect list has no fingerprinting entries');
-  return { invasive: sanitizeDomainList(invasive), general: sanitizeDomainList(collect('FingerprintingGeneral')) };
+  return {
+    invasive: sanitizeDomainList(invasive),
+    general: sanitizeDomainList(collect('FingerprintingGeneral')),
+    advertising: sanitizeDomainList(collect('Advertising'))
+  };
 }
 
 async function fetchJson(url) {
@@ -32,17 +37,23 @@ async function fetchJson(url) {
 }
 
 export async function loadBundledLists() {
-  const snap = await fetchJson(chrome.runtime.getURL('lists/disconnect-fingerprinting.json'));
+  const snap = await fetchJson(chrome.runtime.getURL('lists/disconnect.json'));
   return {
-    invasive: snap.invasive, general: snap.general, repo: [],
+    invasive: snap.invasive, general: snap.general, advertising: snap.advertising || [], repo: [],
     updatedAt: 0, snapshot: snap.snapshot, source: 'bundled snapshot', errors: {}
   };
 }
 
 export async function getLists() {
   const { lists } = await chrome.storage.local.get('lists');
-  if (lists && lists.invasive) return lists;
+  if (lists && lists.invasive && Array.isArray(lists.advertising)) return lists;
   const bundled = await loadBundledLists();
+  if (lists && lists.invasive) {
+    // Upgrading from v0.2: keep the downloaded lists, add the advertising one.
+    const merged = { ...lists, advertising: bundled.advertising };
+    await chrome.storage.local.set({ lists: merged });
+    return merged;
+  }
   await chrome.storage.local.set({ lists: bundled });
   return bundled;
 }
@@ -54,6 +65,7 @@ export async function updateLists(repo, branch) {
     const d = parseDisconnect(await fetchJson(DISCONNECT_URL));
     next.invasive = d.invasive;
     next.general = d.general;
+    if (d.advertising.length) next.advertising = d.advertising;
     next.source = 'Disconnect (live)';
   } catch (e) { next.errors.disconnect = String(e.message || e); }
   if (repo && isValidRepo(repo) && isValidBranch(branch || 'main')) {
@@ -90,4 +102,27 @@ export function domainsToBlock(lists, level) {
   const out = new Set([...(lists.invasive || []), ...(lists.repo || [])]);
   if (level === 'all') (lists.general || []).forEach(d => out.add(d));
   return sanitizeDomainList([...out]);
+}
+
+// Ad-network domains to block wholesale: the advertising list minus platforms
+// that also serve normal content, and minus anything you've allowed.
+export function adDomainsToBlock(lists, allowed = []) {
+  const skip = new Set([...NEVER_BLOCK_DOMAINS, ...allowed]);
+  return sanitizeDomainList((lists.advertising || []).filter(d => !skip.has(d)));
+}
+
+// Builds a classifier for blocked requests (for counting; null = not ours).
+export function makeListClassifier(lists, allowed = []) {
+  const ad = new Set(adDomainsToBlock(lists, allowed));
+  const fp = new Set([...(lists.invasive || []), ...(lists.general || []), ...(lists.repo || [])]);
+  return (host) => {
+    if (!host) return null;
+    const parts = host.toLowerCase().split('.');
+    for (let i = 0; i < parts.length - 1; i++) {
+      const d = parts.slice(i).join('.');
+      if (fp.has(d)) return 'fingerprinter';
+      if (ad.has(d)) return 'adnetwork';
+    }
+    return null;
+  };
 }

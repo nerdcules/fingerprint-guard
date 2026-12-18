@@ -11,10 +11,10 @@ assert.equal(compareVersions('1.0.0', '1.0.10'), -1);
 assert.equal(compareVersions('v0.2.1', '0.2.0'), 1);
 
 // Lists
-const snap = JSON.parse(readFileSync(new URL('../lists/disconnect-fingerprinting.json', import.meta.url)));
+const snap = JSON.parse(readFileSync(new URL('../lists/disconnect.json', import.meta.url)));
 assert.ok(snap.invasive.length > 100 && snap.general.length > 50);
 const parsed = parseDisconnect({ categories: { FingerprintingInvasive: [{ Acme: { 'https://acme.io': ['acme.io', 'acme-cdn.net'], performance: 'true' } }], FingerprintingGeneral: [{ B: { 'https://b.com': ['b.com'] } }] } });
-assert.deepEqual(parsed, { invasive: ['acme-cdn.net', 'acme.io'], general: ['b.com'] });
+assert.deepEqual(parsed, { invasive: ['acme-cdn.net', 'acme.io'], general: ['b.com'], advertising: [] });
 assert.throws(() => parseDisconnect({}));
 const match = makeMatcher({ invasive: ['acme.io'], general: ['b.com'], repo: ['mine.dev'] });
 assert.equal(match('cdn.eu.acme.io'), 'invasive');

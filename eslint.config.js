@@ -30,7 +30,7 @@ export default [
     // Build and test tooling: reads files at paths built from the repo itself,
     // and the tests feed deliberately malicious strings (javascript: URLs) to validators.
     files: ['scripts/**', 'test/**'],
-    rules: { 'security/detect-non-literal-fs-filename': 'off', 'no-script-url': 'off' }
+    rules: { 'security/detect-non-literal-fs-filename': 'off', 'security/detect-non-literal-regexp': 'off', 'no-script-url': 'off' }
   },
   {
     files: ['src/content/**/*.js'],

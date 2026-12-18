@@ -76,6 +76,17 @@ function render(tab) {
     el('span', { class: 'tag' + (d.thirdParty ? ' third' : '') }, `${d.count}× · ${d.bytes > 1024 ? (d.bytes / 1024).toFixed(1) + ' KB' : d.bytes + ' B'}`)
   )), 'No outgoing data seen');
 
+  const ads = Object.entries(data.adBlocked || {}).sort((x, y) => y[1] - x[1]);
+  const adItems = ads.map(([vendor, n]) => el('li', {},
+    el('span', {}, data.vendorNames[vendor] || vendor),
+    el('span', { class: 'tag third' }, `${n} blocked`)));
+  if (data.clickIds && data.clickIds.length) {
+    adItems.unshift(el('li', {},
+      el('span', {}, 'Click IDs removed from the link'),
+      el('span', { class: 'tag mono' }, data.clickIds.join(', '))));
+  }
+  fill($('ads'), adItems, data.effectiveMode === 'observe' ? 'Trusted site: nothing is blocked here' : 'Nothing blocked yet');
+
   $('status').textContent = data.updateAvailable ? 'Update available' : '';
 }
 

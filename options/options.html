@@ -16,6 +16,20 @@
     </div>
 
     <div class="card">
+      <h2>Ad tracking and retargeting</h2>
+      <label class="row"><input type="checkbox" id="blockAdPixels"> <span><b>Block ad-platform pixels on other sites</b><br><span class="hint">Meta, Google, TikTok, Microsoft, LinkedIn, Pinterest, Snapchat, X, Reddit, Amazon and Criteo. Their own sites keep working.</span></span></label>
+      <label class="row"><input type="checkbox" id="blockAdNetworks"> <span><b>Block ad networks</b><br><span class="hint">About 2,700 advertising domains from Disconnect's list, refreshed daily.</span></span></label>
+      <label class="row"><input type="checkbox" id="stripClickIds"> <span><b>Remove click IDs from links</b><br><span class="hint">fbclid, gclid, ttclid, msclkid and others, which tie your visit to the ad you clicked.</span></span></label>
+      <label class="row"><input type="checkbox" id="stripUtm"> <span><b>Also remove utm_ campaign tags</b><br><span class="hint">Not personal, but they tell the site which campaign you came from.</span></span></label>
+      <label class="row"><input type="checkbox" id="blockThirdPartyCookies"> <span><b>Block third-party cookies</b><br><span class="hint">Stops ad companies reading the same cookie on every site. Turning this off gives the setting back to your browser.</span></span></label>
+      <div class="row" style="display:block">
+        <b>Always allow these domains</b><br><span class="hint">If a site breaks, add the blocked domain here (for example a video player or comments service).</span>
+        <div style="display:flex;gap:6px;margin:8px 0"><input id="allowInput" placeholder="example.com" style="flex:1"><button class="btn" id="allowAdd">Allow</button></div>
+        <ul id="allowed"></ul>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Smart blocking</h2>
       <label class="row"><input type="checkbox" id="autoBlock"> <span><b>Auto-block learned fingerprinters</b><br><span class="hint">When the same third-party domain is caught fingerprinting on <input type="number" id="threshold" min="1" max="20" style="width:3.5em"> different sites, block its scripts everywhere except trusted sites.</span></span></label>
       <label class="row"><span style="min-width:13px"></span><span><b>Block known fingerprinters from public lists</b><br>

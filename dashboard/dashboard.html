@@ -29,8 +29,8 @@
     <div class="kpis">
       <div class="kpi"><div class="v" id="kVisits">–</div><div class="l">Pages analysed</div></div>
       <div class="kpi"><div class="v" id="kPct">–</div><div class="l">Pages that fingerprinted you (likely or aggressive)</div></div>
-      <div class="kpi"><div class="v" id="kTrackers">–</div><div class="l">Third-party fingerprinters seen</div></div>
-      <div class="kpi"><div class="v" id="kBlocked">–</div><div class="l">Fingerprinting domains blocked</div></div>
+      <div class="kpi"><div class="v" id="kAds">–</div><div class="l">Ad-tracking requests blocked</div></div>
+      <div class="kpi"><div class="v" id="kClickIds">–</div><div class="l">Links cleaned of click IDs</div></div>
     </div>
 
     <div class="card">
@@ -49,6 +49,11 @@
         <div class="card-head"><h2>Trackers following you across sites</h2><span class="hint">sites where seen</span></div>
         <div class="bars" id="trackers"></div>
       </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Retargeting stopped</h2><span class="hint">ad-tracking requests blocked, by company</span></div>
+      <div class="bars" id="adVendors"></div>
     </div>
 
     <div class="card">

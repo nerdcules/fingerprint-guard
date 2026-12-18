@@ -5,7 +5,7 @@
   "description": "Chromium extension that detects, explains and blocks browser fingerprinting. The version lives in manifest.json.",
   "scripts": {
     "check": "node scripts/check.mjs",
-    "test": "node test/score.test.mjs && node test/dashboard.test.mjs && node test/validate.test.mjs",
+    "test": "node test/score.test.mjs && node test/dashboard.test.mjs && node test/validate.test.mjs && node test/adtracking.test.mjs",
     "test:e2e": "node test/e2e.mjs",
     "build": "node scripts/build.mjs",
     "lint": "eslint . --max-warnings 0",

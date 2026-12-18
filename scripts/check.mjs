@@ -21,7 +21,7 @@ const referenced = [
   ...Object.values(manifest.action?.default_icon || {}),
   ...(manifest.content_scripts || []).flatMap(c => c.js || []),
   'src/content/injected.js', 'src/content/flag-protect.js', 'src/content/flag-observe.js',
-  'dashboard/dashboard.html', 'lists/disconnect-fingerprinting.json', 'lists/fingerprinters.json'
+  'dashboard/dashboard.html', 'lists/disconnect.json', 'lists/fingerprinters.json'
 ].filter(Boolean);
 for (const f of referenced) ok(existsSync(join(root, f)), `missing file: ${f}`);
 
@@ -29,8 +29,9 @@ const seeds = readdirSync(join(root, 'src/content/seeds')).filter(f => /^b-\d{3}
 ok(seeds.length === 256, `expected 256 seed files, found ${seeds.length}`);
 ok(readdirSync(join(root, 'src/content/seeds')).length === 256, 'unexpected files in src/content/seeds');
 
-const lists = JSON.parse(readFileSync(join(root, 'lists/disconnect-fingerprinting.json'), 'utf8'));
+const lists = JSON.parse(readFileSync(join(root, 'lists/disconnect.json'), 'utf8'));
 ok(lists.invasive?.length > 100, 'bundled invasive list looks too small');
+ok(lists.advertising?.length > 1000, 'bundled advertising list looks too small');
 const own = JSON.parse(readFileSync(join(root, 'lists/fingerprinters.json'), 'utf8'));
 ok(Array.isArray(own.domains), 'lists/fingerprinters.json needs a "domains" array');
 for (const d of own.domains || []) ok(/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d), `bad domain in your list: ${d}`);

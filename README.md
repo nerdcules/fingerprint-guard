@@ -6,8 +6,13 @@ A Chromium extension (Chrome, Brave, Edge, Chromium, Vivaldi) that:
 2. **Explains** it: a 0–100 score, which script did it (first or third party, and whether it's on a public fingerprinter list), and which hosts received data straight after the probing.
 3. **Protects** you on sites you haven't trusted. It blurs canvas, audio and font readings and returns common, generic values for GPU, CPU, memory, OS version, devices and permissions. The blurring stays stable on a site for the session but differs on every other site.
 4. **Blocks** known fingerprinting domains from Disconnect's list (the one Firefox uses), plus your own list and any trackers it learns about itself.
-5. **Dashboard**: exposure per day, worst sites, trackers following you across sites, where your data went, list and update status.
-6. **Updates itself**: tracker lists refresh daily, and new code arrives from your GitHub repo through a small updater on your machine.
+5. **Stops retargeting**. It does four things:
+   - It blocks the ad "pixels" shops embed for Meta, Google, TikTok, Microsoft, LinkedIn, Pinterest, Snapchat, X, Reddit, Amazon and Criteo. Their own sites still work.
+   - It blocks around 2,700 ad-network domains.
+   - It removes click IDs (`fbclid`, `gclid`, `ttclid`, `msclkid` and others) from links before the page loads.
+   - It turns off third-party cookies.
+6. **Dashboard**: exposure per day, worst sites, trackers following you across sites, where your data went, list and update status.
+7. **Updates itself**: tracker lists refresh daily, and new code arrives from your GitHub repo through a small updater on your machine.
 
 ## Setup (once)
 
@@ -65,6 +70,22 @@ flowchart LR
 - **Code**: browsers never update an unpacked extension themselves. The updater does a fast-forward-only `git` pull. The extension reads its own `manifest.json` from disk, sees the newer version, and reloads itself onto it; settings and history are kept. Releasing is just: bump `version` in `manifest.json`, commit, push.
 - **Safety**: the updater never merges or overwrites local commits. Set `FPG_REQUIRE_SIGNED=1` (in the systemd unit's `Environment=` line) to refuse any commit that isn't signed by a key git trusts. That's worth doing, because this extension can see every page.
 - **Tracker lists**: Disconnect's fingerprinting categories are fetched daily, with a bundled snapshot for first run or offline use. Add your own domains to `lists/fingerprinters.json` in your repo; they're picked up daily and blocked.
+
+## Ad tracking and retargeting
+
+Ads follow you from shop to shop through three things. Each one is handled here:
+
+| How you're tracked | What Fingerprint Guard does |
+|---|---|
+| A shop's product page loads a pixel (`facebook.com/tr`, `googleadservices.com`, `analytics.tiktok.com`…) that reports your visit to the ad platform. | Blocks those endpoints whenever another site loads them. Blocking only the tracking endpoints keeps Facebook logins, YouTube embeds and TikTok videos working. |
+| An ad link carries a per-click ID (`?fbclid=…`, `?gclid=…`) tying your visit back to the ad and to you. | Removes it with a browser redirect before the page loads. The popup shows which IDs were removed. Optionally removes `utm_` campaign tags too. |
+| Ad networks read the same third-party cookie on every site. | Blocks the ad networks on Disconnect's advertising list and turns third-party cookies off. A platform that also serves normal content, such as TikTok, Snapchat or Disqus, is never blocked as a whole domain. |
+
+If a site breaks, either:
+- click **Trust** in the popup (that site is then left alone entirely), or
+- add the blocked domain under **Settings → Always allow these domains**.
+
+The popup shows what was stopped on each page. The dashboard totals it by company.
 
 ## Releasing
 
@@ -156,6 +177,9 @@ flowchart LR
 See [SECURITY.md](SECURITY.md) for the threat model, the mitigations and the automated checks: security lint, `npm audit`, CodeQL, zizmor, shellcheck, PSScriptAnalyzer and end-to-end attack tests. Releases are blocked unless all of them pass.
 
 ## Limits
+
+- **Server-side conversion APIs** (Meta Conversions API, Google enhanced conversions) send your purchase from the shop's server straight to the ad platform. Your browser never sees them. Only giving shops an email alias helps there.
+- **First-party tracking** isn't covered. Neither are trackers renamed to look like part of the shop's own site (CNAME cloaking). A DNS blocker that unmasks CNAMEs, such as AdGuard Home or NextDNS, catches more of these.
 
 - First-party fraud fingerprinting (e.g. GOV.UK One Login) can be blurred, not cleanly blocked. Use Trust if a login breaks.
 - DOM-based font probing (`offsetWidth` on hidden spans) isn't intercepted. In Protect mode, canvas font probes see every font as installed.

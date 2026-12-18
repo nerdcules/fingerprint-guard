@@ -46,6 +46,8 @@ export function summarise(history, days, now = Date.now()) {
   const trackers = new Map();
   const dests = new Map();
   let fingerprinted = 0;
+  const adsByVendor = {};
+  let adsBlocked = 0, clickIds = 0, pagesWithAds = 0;
 
   for (const v of visits) {
     const d = byDay.get(dayKey(v.t));
@@ -55,6 +57,17 @@ export function summarise(history, days, now = Date.now()) {
     const s = sites.get(v.site) || { site: v.site, visits: 0, max: 0, sum: 0, mode: v.mode };
     s.visits++; s.max = Math.max(s.max, v.score); s.sum += v.score; s.mode = v.mode || s.mode;
     sites.set(v.site, s);
+
+    const ads = v.ads && typeof v.ads === 'object' ? v.ads : {};
+    let pageAds = 0;
+    for (const [vendor, n] of Object.entries(ads)) {
+      const c = Number(n) || 0;
+      adsByVendor[vendor] = (adsByVendor[vendor] || 0) + c;
+      pageAds += c;
+    }
+    adsBlocked += pageAds;
+    if (pageAds) pagesWithAds++;
+    clickIds += Number(v.clickIds) || 0;
 
     for (const f of v.fp || []) {
       const t = trackers.get(f.domain) || { domain: f.domain, sites: new Set(), known: f.known || null };
@@ -74,6 +87,10 @@ export function summarise(history, days, now = Date.now()) {
     sitesCount: sites.size,
     fingerprinted,
     fingerprintedPct: visits.length ? Math.round((fingerprinted / visits.length) * 100) : 0,
+    adsBlocked,
+    pagesWithAds,
+    clickIds,
+    adVendors: Object.entries(adsByVendor).map(([vendor, count]) => ({ vendor, count })).sort((a, b) => b.count - a.count),
     daily,
     worstSites: [...sites.values()].filter(s => s.max > 0)
       .map(s => ({ ...s, avg: Math.round(s.sum / s.visits) }))

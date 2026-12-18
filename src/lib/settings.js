@@ -4,6 +4,12 @@ export const DEFAULTS = Object.freeze({
   autoBlockThreshold: 2,       // ...once seen fingerprinting on this many sites
   listBlocking: 'invasive',    // block known fingerprinters from lists: 'off' | 'invasive' | 'all'
   blockWebRTCLeak: true,       // stop WebRTC exposing local IPs
+  blockAdPixels: true,         // block Meta/Google/TikTok/... retargeting pixels on other sites
+  blockAdNetworks: true,       // block ad-network domains from Disconnect's advertising list
+  stripClickIds: true,         // remove fbclid, gclid, ttclid... from links you open
+  stripUtm: false,             // also remove utm_* campaign tags
+  blockThirdPartyCookies: true,
+  allowedDomains: [],          // never block these (fixes for sites that break)
   updateRepo: 'nerdcules/fingerprint-guard', // GitHub owner/repo for code + your own list
   updateBranch: 'main',
   updateChannel: 'release',   // 'release': tagged, CI-tested releases | 'main': every commit

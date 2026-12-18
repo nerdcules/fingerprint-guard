@@ -1,7 +1,8 @@
 import { getSettings, saveSettings, modeFor } from './lib/settings.js';
 import { siteOf, hostOf, sitePatterns, registrableDomain } from './lib/domain.js';
 import { classifyScripts, scorePage, correlateDestinations, explain, LEVEL_TEXT, CATEGORIES } from './lib/score.js';
-import { getLists, updateLists, makeMatcher, domainsToBlock } from './lib/lists.js';
+import { getLists, updateLists, makeMatcher, domainsToBlock, adDomainsToBlock, makeListClassifier } from './lib/lists.js';
+import { pixelRules, pixelVendorFor, paramsToStrip, clickIdRules, findClickIds, VENDOR_NAMES } from './lib/adtracking.js';
 import { checkForUpdates } from './lib/updater.js';
 import { upsertVisit } from './lib/history.js';
 import { sanitizeEvents, sanitizeDomainList, isValidDomain, isValidSite } from './lib/validate.js';
@@ -50,35 +51,84 @@ async function syncContentScripts({ newSeed = false } = {}) {
   await chrome.scripting.registerContentScripts(scripts);
 }
 
-// Rule 1: known fingerprinters from the lists. Rules 2+: learned/manual blocks.
+// Rule IDs:  1 known fingerprinters (lists) · 2 ad networks (lists) · 3–9 click-ID
+// stripping · 10–199 ad-pixel endpoints · 1000+ domains you or the learner blocked.
+const RULE = { FINGERPRINT_LISTS: 1, AD_NETWORKS: 2, CLICK_IDS_FROM: 3, PIXELS_FROM: 10, BLOCKED_FROM: 1000 };
+
 async function syncBlockRules() {
   const s = await getSettings();
   const lists = await getLists();
   const trusted = Object.entries(s.sites).filter(([, m]) => m === 'observe').map(([d]) => d).filter(isValidSite);
+  const allowed = sanitizeDomainList(s.allowedDomains || []);
   const except = trusted.length ? { excludedInitiatorDomains: trusted } : {};
-  const types = ['script', 'xmlhttprequest', 'ping', 'sub_frame'];
+  const notAllowed = allowed.length ? { excludedRequestDomains: allowed } : {};
+  const types = ['script', 'image', 'xmlhttprequest', 'ping', 'sub_frame'];
+  const block = (id, condition) => ({ id, priority: 1, action: { type: 'block' }, condition: { domainType: 'thirdParty', resourceTypes: types, ...except, ...notAllowed, ...condition } });
   const addRules = [];
-  const listDomains = sanitizeDomainList(domainsToBlock(lists, s.listBlocking));
-  if (listDomains.length) {
-    addRules.push({ id: 1, priority: 1, action: { type: 'block' }, condition: { requestDomains: listDomains, domainType: 'thirdParty', resourceTypes: types, ...except } });
+
+  const fpDomains = domainsToBlock(lists, s.listBlocking).filter(d => !allowed.includes(d));
+  if (fpDomains.length) addRules.push(block(RULE.FINGERPRINT_LISTS, { requestDomains: fpDomains }));
+
+  if (s.blockAdNetworks) {
+    const adDomains = adDomainsToBlock(lists, allowed);
+    if (adDomains.length) addRules.push(block(RULE.AD_NETWORKS, { requestDomains: adDomains }));
   }
-  sanitizeDomainList(s.blocked).forEach((domain, i) => addRules.push({
-    id: i + 2, priority: 1, action: { type: 'block' },
-    condition: { requestDomains: [domain], domainType: 'thirdParty', resourceTypes: types, ...except }
-  }));
+
+  if (s.stripClickIds) addRules.push(...clickIdRules(RULE.CLICK_IDS_FROM, paramsToStrip(s.stripUtm), { trusted }));
+
+  if (s.blockAdPixels) {
+    for (const r of pixelRules(RULE.PIXELS_FROM, { trusted })) {
+      if (allowed.length) r.condition.excludedRequestDomains = allowed;
+      addRules.push(r);
+    }
+  }
+
+  sanitizeDomainList(s.blocked).forEach((domain, i) => addRules.push(block(RULE.BLOCKED_FROM + i, { requestDomains: [domain] })));
+
   const existing = await chrome.declarativeNetRequest.getDynamicRules();
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: existing.map(r => r.id), addRules });
+  const removeRuleIds = existing.map(r => r.id);
+  const skipped = [];
+  try {
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules });
+  } catch {
+    // One rejected rule fails the whole batch. Install them one by one instead,
+    // so a single bad rule can never switch all protection off.
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds });
+    for (const rule of addRules) {
+      try { await chrome.declarativeNetRequest.updateDynamicRules({ addRules: [rule] }); }
+      catch (e) { skipped.push({ id: rule.id, error: String(e.message || e).slice(0, 200) }); }
+    }
+  }
+  await chrome.storage.local.set({ ruleStatus: { at: Date.now(), installed: addRules.length - skipped.length, skipped } });
+  classify = makeListClassifier(lists, allowed);
 }
 
-async function syncWebRTC() {
+// Which of our rules blocked this request? Used only for counting.
+let classify = () => null;
+function blockedCategory(url, s) {
+  const vendor = s.blockAdPixels ? pixelVendorFor(url) : null;
+  if (vendor) return vendor;
+  const host = hostOf(url);
+  const cat = classify(host);
+  if (cat === 'adnetwork' && !s.blockAdNetworks) return null;
+  if (cat) return cat;
+  if (s.blocked.some(d => host === d || host.endsWith('.' + d))) return 'learned';
+  return null;
+}
+
+// Browser-level privacy settings. When a toggle is off we clear our override,
+// handing the setting back to the browser and the user.
+async function syncPrivacy() {
   const s = await getSettings();
-  try {
-    await chrome.privacy.network.webRTCIPHandlingPolicy.set({ value: s.blockWebRTCLeak ? 'disable_non_proxied_udp' : 'default' });
-  } catch { /* not supported in this browser */ }
+  const apply = async (setting, on, value) => {
+    try { if (on) await setting.set({ value }); else await setting.clear({}); } catch { /* not supported here */ }
+  };
+  await apply(chrome.privacy.network.webRTCIPHandlingPolicy, s.blockWebRTCLeak, 'disable_non_proxied_udp');
+  await apply(chrome.privacy.websites.thirdPartyCookiesAllowed, s.blockThirdPartyCookies, false);
 }
 
 async function syncAll(opts) {
-  await Promise.all([syncContentScripts(opts), syncBlockRules(), syncWebRTC()]);
+  await Promise.all([syncContentScripts(opts), syncBlockRules(), syncPrivacy()]);
 }
 
 // ---------------------------------------------------------------------------
@@ -86,7 +136,12 @@ async function syncAll(opts) {
 // ---------------------------------------------------------------------------
 let matcher = () => null;
 async function refreshMatcher() { matcher = makeMatcher(await getLists()); }
-const ready = refreshMatcher();
+const ready = (async () => {
+  await refreshMatcher();
+  // Dynamic rules survive a service-worker restart; rebuild the classifier that counts them.
+  const s = await getSettings();
+  classify = makeListClassifier(await getLists(), sanitizeDomainList(s.allowedDomains || []));
+})();
 
 async function refreshLists() {
   const s = await getSettings();
@@ -137,7 +192,7 @@ const saveTimers = new Map();
 const historyTimers = new Map();
 
 function freshState(url) {
-  return { url, site: siteOf(url), visitId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, startedAt: Date.now(), apis: {}, requests: [], loadedScripts: [], firstProbeAt: 0, lastProbeAt: 0, mode: null };
+  return { url, site: siteOf(url), visitId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, startedAt: Date.now(), apis: {}, requests: [], loadedScripts: [], adBlocked: {}, clickIds: [], firstProbeAt: 0, lastProbeAt: 0, mode: null };
 }
 
 async function getTab(tabId) {
@@ -200,7 +255,9 @@ function recordVisitSoon(tabId) {
       id: st.visitId, t: st.startedAt, site: st.site, score: a.score, level: a.level,
       cats: a.categories, mode: st.mode,
       fp: a.scripts.filter(s => s.thirdParty && s.verified && (s.confidence >= 0.7 || s.known)).map(s => ({ domain: s.domain, known: s.known })),
-      dests: a.destinations.filter(d => d.thirdParty).map(d => d.host).slice(0, 20)
+      dests: a.destinations.filter(d => d.thirdParty).map(d => d.host).slice(0, 20),
+      ads: st.adBlocked || {},
+      clickIds: (st.clickIds || []).length
     });
   }, 2000));
 }
@@ -298,7 +355,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         analysis: analyse(st),
         apis: st.apis,
         levelText: LEVEL_TEXT,
-        updateAvailable: !!updateStatus.updateAvailable
+        updateAvailable: !!updateStatus.updateAvailable,
+        adBlocked: st.adBlocked || {},
+        clickIds: st.clickIds || [],
+        vendorNames: VENDOR_NAMES
       });
     } else if (msg.type === 'set-site-mode') {
       if (!isValidSite(msg.site) || ![null, 'protect', 'observe'].includes(msg.mode ?? null)) { sendResponse({ ok: false, error: 'invalid' }); return; }
@@ -350,7 +410,20 @@ function bodySize(details) {
 chrome.webRequest.onBeforeRequest.addListener((d) => {
   if (d.tabId < 0) return;
   if (d.type === 'main_frame') {
-    resetTab(d.tabId, d.url);
+    // If our click-ID rule is about to redirect this navigation, remember what it
+    // removes and wait for the clean URL rather than starting a visit twice.
+    const s = settingsCache;
+    if (s && s.stripClickIds) {
+      const found = findClickIds(d.url, paramsToStrip(s.stripUtm));
+      if (found.length && s.sites[siteOf(d.url)] !== 'observe') {
+        pendingClickIds.set(d.tabId, { names: found, t: Date.now() });
+        return;
+      }
+    }
+    const st = resetTab(d.tabId, d.url);
+    const pending = pendingClickIds.get(d.tabId);
+    if (pending && Date.now() - pending.t < 5000) { st.clickIds = pending.names; recordVisitSoon(d.tabId); }
+    pendingClickIds.delete(d.tabId);
     learnedScripts.delete(d.tabId);
     return;
   }
@@ -372,3 +445,27 @@ chrome.webRequest.onBeforeRequest.addListener((d) => {
     if (st.firstProbeAt) { updateBadge(d.tabId, st); recordVisitSoon(d.tabId); }
   });
 }, { urls: ['<all_urls>'] }, ['requestBody']);
+
+// Requests our rules blocked arrive here as ERR_BLOCKED_BY_CLIENT. Count them per
+// page by vendor (another extension's blocks are ignored unless they match ours).
+chrome.webRequest.onErrorOccurred.addListener((d) => {
+  if (d.tabId < 0 || d.error !== 'net::ERR_BLOCKED_BY_CLIENT' || !settingsCache) return;
+  const cat = blockedCategory(d.url, settingsCache);
+  if (!cat) return;
+  getTab(d.tabId).then(st => {
+    st.adBlocked ||= {};
+    st.adBlocked[cat] = (st.adBlocked[cat] || 0) + 1;
+    persistTab(d.tabId);
+    recordVisitSoon(d.tabId);
+  });
+}, { urls: ['<all_urls>'] });
+
+// Settings are needed synchronously in webRequest listeners: keep a cached copy.
+const pendingClickIds = new Map();
+let settingsCache = null;
+getSettings().then(s => { settingsCache = s; });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && Object.keys(changes).some(k => !['history', 'lists', 'updateStatus', 'ruleStatus'].includes(k))) {
+    getSettings().then(s => { settingsCache = s; });
+  }
+});

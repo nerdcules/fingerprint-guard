@@ -24,10 +24,11 @@ const server = createServer(async (req, res) => {
   try {
     // Resolve and confine to test/ so encoded "../" can't escape the folder.
     const base = resolve(root, 'test');
-    const file = resolve(base, '.' + decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const file = resolve(base, '.' + pathname);
     if (!file.startsWith(base + sep)) { res.writeHead(403).end(); return; }
     const body = await readFile(file);
-    res.writeHead(200, { 'content-type': extname(req.url) === '.html' ? 'text/html' : 'application/octet-stream' }).end(body);
+    res.writeHead(200, { 'content-type': extname(pathname) === '.html' ? 'text/html' : 'application/octet-stream' }).end(body);
   } catch { res.writeHead(404).end(); }
 }).listen(PORT);
 
@@ -108,6 +109,9 @@ try {
   const { history } = await ext.evaluate(() => chrome.storage.local.get('history'));
   check('visits are recorded in history', () => assert.ok(history.some(h => h.site === 'localhost' && h.score >= 70)));
   const rules = await ext.evaluate(() => chrome.declarativeNetRequest.getDynamicRules());
+  const { ruleStatus } = await ext.evaluate(() => chrome.storage.local.get('ruleStatus'));
+  check('every blocking rule was accepted by the browser', () => assert.deepEqual(ruleStatus.skipped, [], JSON.stringify(ruleStatus.skipped)));
+  check('ad-network and click-ID rules installed', () => { assert.ok(rules.some(r => r.id === 2 && r.condition.requestDomains.length > 1000)); assert.ok(rules.some(r => r.id === 3 && r.action.type === 'redirect')); });
   check('known-fingerprinter block rule installed', () => assert.ok(rules.some(r => r.id === 1 && r.condition.requestDomains.length > 100)));
 
   // 5b. With network access (CI), the live list download must work under the
@@ -147,11 +151,39 @@ try {
   });
   check('pages have no route to the extension\'s messaging', () => assert.equal(blockAttempt, 'no-api'));
 
+  // 6b. Retargeting: ad pixels blocked by vendor, click IDs stripped, third-party cookies off.
+  const R = `http://localhost:${PORT}/retarget-test.html`;
+  await page.goto(`${R}?fbclid=abc123&gclid=def456&keep=1`, { waitUntil: 'domcontentloaded' });
+  await sleep(2500);
+  check('click IDs are removed from the link before the page loads', () => assert.equal(page.url(), `${R}?keep=1`));
+  const rt = await send({ type: 'get-tab', tabId });
+  check('the removed click IDs are reported', () => assert.deepEqual([...rt.clickIds].sort(), ['fbclid', 'gclid']));
+  const ads = rt.adBlocked;
+  check('Meta pixel blocked', () => assert.ok(ads.meta >= 2, JSON.stringify(ads)));
+  check('Google ads/analytics blocked', () => assert.ok(ads.google >= 3, JSON.stringify(ads)));
+  check('TikTok, Microsoft, Pinterest, Reddit and LinkedIn pixels blocked', () => {
+    for (const v of ['tiktok', 'microsoft', 'pinterest', 'reddit', 'linkedin']) assert.ok(ads[v] >= 1, `${v}: ${JSON.stringify(ads)}`);
+  });
+  check('ad networks from the list blocked', () => assert.ok(ads.adnetwork >= 1, JSON.stringify(ads)));
+  const cookies = await ext.evaluate(() => chrome.privacy.websites.thirdPartyCookiesAllowed.get({}));
+  check('third-party cookies are switched off by the extension', () => {
+    assert.equal(cookies.value, false);
+    assert.equal(cookies.levelOfControl, 'controlled_by_this_extension');
+  });
+  await page.goto('about:blank'); await sleep(2500);
+  const { history: h2 } = await ext.evaluate(() => chrome.storage.local.get('history'));
+  check('blocked ad tracking is recorded in history', () => assert.ok(h2.some(v => v.site === 'localhost' && v.ads?.meta >= 2 && v.clickIds === 2)));
+
   // 7. Trust mode gives real values back.
   await send({ type: 'set-site-mode', site: 'localhost', mode: 'observe' });
   await sleep(500);
   const t1 = await fingerprint(page, A);
   check('trust mode returns the real fingerprint', () => assert.equal(t1.hash, base.hash));
+  await page.goto(`${R}?fbclid=abc123&keep=1`, { waitUntil: 'domcontentloaded' });
+  await sleep(2500);
+  check('trusted sites keep their links untouched', () => assert.equal(page.url(), `${R}?fbclid=abc123&keep=1`));
+  const trusted = await send({ type: 'get-tab', tabId });
+  check('nothing is blocked on trusted sites', () => assert.deepEqual(trusted.adBlocked, {}));
 
   // 8. Pages render without errors.
   for (const path of ['dashboard/dashboard.html', 'popup/popup.html?tab=' + tabId]) {

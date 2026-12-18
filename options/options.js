@@ -1,4 +1,5 @@
 import { getSettings, saveSettings } from '../src/lib/settings.js';
+import { isValidDomain } from '../src/lib/validate.js';
 
 const $ = (id) => document.getElementById(id);
 const notify = () => chrome.runtime.sendMessage({ type: 'settings-changed' });
@@ -25,6 +26,11 @@ async function render() {
   $('threshold').value = s.autoBlockThreshold;
   $('webrtc').checked = s.blockWebRTCLeak;
   $('listBlocking').value = s.listBlocking;
+  for (const k of ['blockAdPixels', 'blockAdNetworks', 'stripClickIds', 'stripUtm', 'blockThirdPartyCookies']) $(k).checked = !!s[k];
+  $('stripUtm').disabled = !s.stripClickIds;
+  $('allowed').replaceChildren(...(s.allowedDomains.length ? s.allowedDomains.map(d => row(d, '', [
+    ['Remove', async () => { await saveSettings({ allowedDomains: s.allowedDomains.filter(x => x !== d) }); await notify(); render(); }]
+  ])) : [empty('None')]));
   $('updateRepo').value = s.updateRepo;
   $('updateBranch').value = s.updateBranch;
   $('autoReload').checked = s.autoReload;
@@ -54,6 +60,21 @@ for (const r of document.querySelectorAll('input[name=defaultMode]')) {
 $('autoBlock').onchange = async (e) => { await saveSettings({ autoBlock: e.target.checked }); await notify(); };
 $('threshold').onchange = async (e) => { await saveSettings({ autoBlockThreshold: Math.max(1, +e.target.value || 2) }); };
 $('webrtc').onchange = async (e) => { await saveSettings({ blockWebRTCLeak: e.target.checked }); await notify(); };
+for (const k of ['blockAdPixels', 'blockAdNetworks', 'stripClickIds', 'stripUtm', 'blockThirdPartyCookies']) {
+  $(k).onchange = async (e) => { await saveSettings({ [k]: e.target.checked }); await notify(); render(); };
+}
+$('allowAdd').onclick = async () => {
+  const input = $('allowInput');
+  const d = input.value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (!isValidDomain(d)) { input.setCustomValidity('Enter a domain like example.com'); input.reportValidity(); return; }
+  input.setCustomValidity('');
+  const s = await getSettings();
+  if (!s.allowedDomains.includes(d)) await saveSettings({ allowedDomains: [...s.allowedDomains, d] });
+  input.value = '';
+  await notify();
+  render();
+};
+$('allowInput').oninput = (e) => e.target.setCustomValidity('');
 $('listBlocking').onchange = async (e) => { await saveSettings({ listBlocking: e.target.value }); await notify(); };
 $('updateRepo').onchange = async (e) => {
   const v = e.target.value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');

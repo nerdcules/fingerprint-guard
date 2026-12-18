@@ -2,6 +2,7 @@ import { getHistory, summarise, clearHistory, LEVELS } from '../src/lib/history.
 import { getSettings } from '../src/lib/settings.js';
 import { getLists, domainsToBlock } from '../src/lib/lists.js';
 import { safeGithubUrl } from '../src/lib/validate.js';
+import { VENDOR_NAMES } from '../src/lib/adtracking.js';
 
 const $ = (id) => document.getElementById(id);
 const LEVEL_LABEL = { low: 'Light', moderate: 'Some', likely: 'Likely', aggressive: 'Aggressive' };
@@ -130,15 +131,22 @@ function barList(container, items, { value, max, label, extra, tipRows, empty, c
 }
 
 async function render() {
-  const [history, settings, lists, { updateStatus = {} }] = await Promise.all([
-    getHistory(), getSettings(), getLists(), chrome.storage.local.get('updateStatus')
+  const [history, settings, lists, { updateStatus = {}, ruleStatus = {} }] = await Promise.all([
+    getHistory(), getSettings(), getLists(), chrome.storage.local.get(['updateStatus', 'ruleStatus'])
   ]);
   summary = summarise(history, days);
 
   $('kVisits').textContent = summary.visits.toLocaleString();
   $('kPct').textContent = summary.visits ? summary.fingerprintedPct + '%' : '–';
-  $('kTrackers').textContent = summary.trackers.length;
-  $('kBlocked').textContent = (domainsToBlock(lists, settings.listBlocking).length + settings.blocked.length).toLocaleString();
+  $('kAds').textContent = summary.adsBlocked.toLocaleString();
+  $('kClickIds').textContent = summary.clickIds.toLocaleString();
+
+  const vmax = Math.max(1, ...summary.adVendors.map(v => v.count));
+  barList($('adVendors'), summary.adVendors.slice(0, 12), {
+    value: v => v.count, max: vmax, label: v => VENDOR_NAMES[v.vendor] || v.vendor, cls: 'val-narrow',
+    tipRows: v => [['Requests blocked', v.count.toLocaleString()], ['Share of all blocks', `${Math.round((v.count / Math.max(1, summary.adsBlocked)) * 100)}%`]],
+    empty: 'Nothing blocked in this period yet.'
+  });
 
   renderLegend();
   drawDaily();
@@ -187,7 +195,8 @@ async function render() {
     el('dt', {}, 'Blocking'), el('dd', {}, { off: 'Off (detect only)', invasive: 'Invasive fingerprinters', all: 'All listed fingerprinters' }[settings.listBlocking]),
     el('dt', {}, 'Updated'), el('dd', {}, lists.updatedAt ? fmtTime(lists.updatedAt) : `Bundled snapshot (${lists.snapshot || '?'})`));
   const errs = Object.entries(lists.errors || {});
-  $('listErr').textContent = errs.map(([k, v]) => `${k === 'repo' ? 'Your list' : 'Disconnect'}: ${v}`).join(' · ');
+  if (ruleStatus.skipped?.length) errs.push(['rules', `${ruleStatus.skipped.length} blocking rule(s) were rejected by the browser: ${ruleStatus.skipped.map(r => r.error).join('; ')}`]);
+  $('listErr').textContent = errs.map(([k, v]) => `${k === 'repo' ? 'Your list' : k === 'rules' ? 'Rules' : 'Disconnect'}: ${v}`).join(' · ');
 
   // Updates
   const running = chrome.runtime.getManifest().version;

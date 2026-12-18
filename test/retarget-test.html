@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Retargeting test page</title>
+</head>
+<body>
+<h1>Retargeting test page</h1>
+<p>Like a shop's product page: it embeds the ad platforms' "pixels". With Fingerprint Guard in protect mode, all of these should be blocked. Open it with <code>?fbclid=abc&amp;gclid=def&amp;keep=1</code> to see click IDs removed.</p>
+<!-- Meta -->
+<img src="https://www.facebook.com/tr?id=1234567890&ev=PageView&noscript=1" width="1" height="1" alt="">
+<script async src="https://connect.facebook.net/en_US/fbevents.js"></script>
+<!-- Google -->
+<img src="https://googleads.g.doubleclick.net/pagead/viewthroughconversion/123456/?guid=ON&script=0" width="1" height="1" alt="">
+<script async src="https://www.googletagmanager.com/gtag/js?id=AW-123456"></script>
+<img src="https://www.google.com/pagead/1p-user-list/123456/?random=1" width="1" height="1" alt="">
+<!-- TikTok, Microsoft, Pinterest, Reddit -->
+<script async src="https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=TEST"></script>
+<img src="https://bat.bing.com/action/0?ti=123456&Ver=2" width="1" height="1" alt="">
+<img src="https://ct.pinterest.com/v3/?tid=123&event=init" width="1" height="1" alt="">
+<img src="https://alb.reddit.com/rp.gif?ts=1&id=t2_test" width="1" height="1" alt="">
+<!-- An ad network from the list -->
+<img src="https://ib.adnxs.com/px?id=123&t=2" width="1" height="1" alt="">
+<script>
+  try { navigator.sendBeacon('https://px.ads.linkedin.com/collect?pid=123&fmt=gif', 'x'); } catch (e) {}
+  addEventListener('load', () => { window.__retargetDone = true; });
+</script>
+</body>
+</html>
