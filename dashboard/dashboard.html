@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fingerprint Guard — Dashboard</title>
+  <link rel="icon" href="../icons/icon32.png">
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <div class="dash">
+    <div class="top">
+      <h1><img src="../icons/icon48.png" alt=""> Fingerprint Guard</h1>
+      <div class="range" role="group" aria-label="Time range">
+        <button data-days="7" aria-pressed="false">7 days</button>
+        <button data-days="30" aria-pressed="true">30 days</button>
+        <button data-days="90" aria-pressed="false">90 days</button>
+      </div>
+      <span class="spacer"></span>
+      <span class="chip" id="versionChip">v–</span>
+      <a href="../options/options.html" class="chip" style="text-decoration:none">Settings</a>
+    </div>
+
+    <div class="banner" id="updateBanner">
+      <span class="grow" id="updateBannerText"></span>
+      <button class="btn primary" id="bannerAction"></button>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="v" id="kVisits">–</div><div class="l">Pages analysed</div></div>
+      <div class="kpi"><div class="v" id="kPct">–</div><div class="l">Pages that fingerprinted you (likely or aggressive)</div></div>
+      <div class="kpi"><div class="v" id="kTrackers">–</div><div class="l">Third-party fingerprinters seen</div></div>
+      <div class="kpi"><div class="v" id="kBlocked">–</div><div class="l">Fingerprinting domains blocked</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Fingerprinting pages per day</h2><button class="linkbtn" id="toggleTable">Show as table</button></div>
+      <div class="legend" id="dailyLegend"></div>
+      <div class="chart" id="dailyChart"></div>
+      <div id="dailyTable" hidden></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-head"><h2>Worst sites</h2><span class="hint">average fingerprinting score</span></div>
+        <div class="bars" id="worstSites"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Trackers following you across sites</h2><span class="hint">sites where seen</span></div>
+        <div class="bars" id="trackers"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Where your data went</h2><span class="hint">third parties contacted right after a page probed your device</span></div>
+      <div id="dests"></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="card-head"><h2>Tracker lists</h2></div>
+        <dl class="kv" id="listInfo"></dl>
+        <div class="err" id="listErr"></div>
+        <div class="actions"><button class="btn" id="updateLists">Update lists now</button></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Extension updates</h2></div>
+        <dl class="kv" id="updInfo"></dl>
+        <div class="err" id="updErr"></div>
+        <div class="actions"><button class="btn" id="checkUpdates">Check now</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="actions">
+        <button class="btn" id="exportHistory">Export history (JSON)</button>
+        <button class="btn" id="clearHistory">Clear history</button>
+        <span class="hint" style="align-self:center">History is kept on this device only, for up to 90 days or 5,000 pages. Sites are stored, not full URLs.</span>
+      </div>
+    </div>
+  </div>
+  <div id="tip" role="tooltip"></div>
+  <script src="dashboard.js" type="module"></script>
+</body>
+</html>

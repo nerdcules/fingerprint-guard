@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fingerprint Guard — Settings</title>
+  <link rel="stylesheet" href="../popup/popup.css">
+</head>
+<body>
+  <div class="wrap">
+    <h1 style="font-size:20px;margin:8px 0 16px">Fingerprint Guard</h1>
+
+    <div class="card">
+      <h2>Default mode</h2>
+      <label class="row"><input type="radio" name="defaultMode" value="protect"> <span><b>Protect everywhere</b><br><span class="hint">Blur canvas/audio/fonts, make GPU, CPU and memory values generic, and hide permission and device details. Recommended.</span></span></label>
+      <label class="row"><input type="radio" name="defaultMode" value="observe"> <span><b>Observe only</b><br><span class="hint">Change nothing; just score and report what each site does.</span></span></label>
+    </div>
+
+    <div class="card">
+      <h2>Smart blocking</h2>
+      <label class="row"><input type="checkbox" id="autoBlock"> <span><b>Auto-block learned fingerprinters</b><br><span class="hint">When the same third-party domain is caught fingerprinting on <input type="number" id="threshold" min="1" max="20" style="width:3.5em"> different sites, block its scripts everywhere except trusted sites.</span></span></label>
+      <label class="row"><span style="min-width:13px"></span><span><b>Block known fingerprinters from public lists</b><br>
+        <select id="listBlocking">
+          <option value="invasive">Invasive fingerprinters (recommended — same list Firefox blocks)</option>
+          <option value="all">All listed fingerprinters (stricter, may break some sites)</option>
+          <option value="off">Off — detect only</option>
+        </select><br><span class="hint">Lists refresh daily. Trusted sites are never blocked.</span></span></label>
+      <label class="row"><input type="checkbox" id="webrtc"> <span><b>Stop WebRTC exposing your local IP</b><br><span class="hint">May affect some video-call apps on unusual networks.</span></span></label>
+    </div>
+
+    <div class="card">
+      <h2>Updates</h2>
+      <label class="row"><span style="min-width:13px"></span><span><b>GitHub repo</b> (owner/repo) and branch<br>
+        <input id="updateRepo" placeholder="owner/repo" style="width:16em"> <input id="updateBranch" placeholder="main" style="width:6em"><br>
+        <span class="hint">Checked for new versions and for your own list at <code>lists/fingerprinters.json</code>.</span></span></label>
+      <label class="row"><input type="checkbox" id="autoReload"> <span><b>Reload automatically when the updater has pulled new code</b></span></label>
+    </div>
+
+    <div class="card">
+      <h2>Per-site modes</h2>
+      <ul id="sites"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Learned fingerprinters</h2>
+      <p class="hint">Third-party domains seen doing fingerprinting, and on how many sites.</p>
+      <ul id="learned"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Blocked domains</h2>
+      <ul id="blocked"></ul>
+    </div>
+
+    <div class="card">
+      <button class="btn" id="export">Export report (JSON)</button>
+      <button class="btn" id="clearLearned">Clear learned list</button>
+    </div>
+  </div>
+  <script src="options.js" type="module"></script>
+</body>
+</html>

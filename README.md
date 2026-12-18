@@ -1,0 +1,121 @@
+# Fingerprint Guard
+
+A Chromium extension (Chrome, Brave, Edge, Chromium, Vivaldi) that:
+
+1. **Detects** device fingerprinting as it happens: canvas, WebGL/GPU, audio, font probing, camera/mic lists, permission states, CPU/memory, OS version, battery, screen and WebRTC.
+2. **Explains** it: a 0–100 score, which script did it (first or third party, and whether it's on a public fingerprinter list), and which hosts received data straight after the probing.
+3. **Protects** you on sites you haven't trusted. It blurs canvas, audio and font readings and returns common, generic values for GPU, CPU, memory, OS version, devices and permissions. The blurring stays stable on a site for the session but differs on every other site.
+4. **Blocks** known fingerprinting domains from Disconnect's list (the one Firefox uses), plus your own list and any trackers it learns about itself.
+5. **Dashboard**: exposure per day, worst sites, trackers following you across sites, where your data went, list and update status.
+6. **Updates itself**: tracker lists refresh daily, and new code arrives from your GitHub repo through a small updater on your machine.
+
+## Setup (once)
+
+### 1. Put it on GitHub
+
+```bash
+cd fingerprint-guard
+git init -b main && git add . && git commit -m "Fingerprint Guard v0.2.0"
+gh repo create nerdcules/fingerprint-guard --public --source . --push
+```
+
+If you use a different repo name, set it in **Settings → Updates**. The repo needs to be public for the extension's "new version available" check and for your own list. The updater itself also works with a private repo if git has your credentials.
+
+### 2. Install from a clone
+
+Clone into a folder you'll keep, then load that folder:
+
+```bash
+git clone https://github.com/nerdcules/fingerprint-guard ~/apps/fingerprint-guard
+```
+
+Open `brave://extensions` or `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose the clone. Pin the shield icon.
+
+Keep Developer mode on. Chrome disables unpacked extensions that reload themselves while it's off.
+
+### 3. Turn on automatic code updates
+
+Linux / Omarchy (a systemd user timer, no root needed):
+
+```bash
+~/apps/fingerprint-guard/updater/install-linux.sh
+```
+
+Windows (a scheduled task for the current user):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\updater\install-windows.ps1
+```
+
+## How updating works
+
+```mermaid
+flowchart LR
+  Dev["You push a new version<br/>(bump manifest version)"] --> GH[("GitHub repo")]
+  GH -- "hourly: git fetch + fast-forward<br/>updater/fpg-update.sh" --> Disk["Extension folder<br/>on your machine"]
+  Disk -- "every 15 min: reads manifest.json<br/>from its own folder" --> Ext["Extension"]
+  Ext -- "newer on disk → chrome.runtime.reload()" --> Ext
+  GH -. "every 6h: version check<br/>(dashboard banner)" .-> Ext
+  DC[("Disconnect list")] -- "daily" --> Ext
+  GH -- "daily: lists/fingerprinters.json" --> Ext
+```
+
+- **Code**: browsers never update an unpacked extension themselves. The updater does a fast-forward-only `git` pull. The extension reads its own `manifest.json` from disk, sees the newer version, and reloads itself onto it; settings and history are kept. Releasing is just: bump `version` in `manifest.json`, commit, push.
+- **Safety**: the updater never merges or overwrites local commits. Set `FPG_REQUIRE_SIGNED=1` (in the systemd unit's `Environment=` line) to refuse any commit that isn't signed by a key git trusts. That's worth doing, because this extension can see every page.
+- **Tracker lists**: Disconnect's fingerprinting categories are fetched daily, with a bundled snapshot for first run or offline use. Add your own domains to `lists/fingerprinters.json` in your repo; they're picked up daily and blocked.
+
+## Using it
+
+- **Popup**: the score, the reasons, the scripts and the data destinations for the current page, plus a per-site mode:
+  - **Protect** (the default) blurs values.
+  - **Trust** reports only. Use it for sites whose login or payment breaks, such as GOV.UK One Login or banks. Trusted sites are also exempt from blocking.
+  - **Default** follows the global setting.
+
+  Reload the page after changing mode.
+- **Dashboard**: open it from the popup. Choose 7, 30 or 90 days. Hover any bar for details; the daily chart has a table view. You can block a tracker straight from the list.
+- **Settings**:
+  - default mode
+  - list blocking (invasive / all / off)
+  - auto-block for learned trackers, and its threshold
+  - WebRTC local-IP leak protection
+  - update repo and branch, and auto-reload
+  - per-site overrides, learned trackers and blocked domains
+
+History is kept on your device only, for up to 90 days or 5,000 pages. It stores sites, not full URLs. You can export or clear it from the dashboard.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Page["Web page (each frame)"]
+    S["seed-N.js + flag-protect/observe.js"] --> I["injected.js<br/>(MAIN world, document_start)"]
+    P["Page scripts"] -- "canvas, WebGL, audio…" --> I
+  end
+  I -- "batched events" --> B["bridge.js"] --> SW
+  subgraph SW["Service worker"]
+    E["score.js · classify · explain"]
+    N["webRequest: data after probing"]
+    L["lists.js · learner → DNR block rules"]
+    H["history.js"]
+    U["updater.js"]
+  end
+  SW --> UI["Popup · badge · dashboard · settings"]
+```
+
+## Tests
+
+- `node test/score.test.mjs` and `node test/dashboard.test.mjs`: scoring, classification, destinations, domains, list parsing and matching, version compare, history aggregation.
+- End-to-end in Chrome 158:
+  - Protect mode changed fingerprint values; the hash was stable per site and different across sites; Trust gave the real values back.
+  - Visits were recorded in history, and the 377-domain list block rule was installed.
+  - Self-update: running v0.2.9 → updater pulled v0.3.0 → the extension detected it on disk → reloaded → running v0.3.0, enabled, no errors.
+  - The dashboard rendered in light and dark mode, with working tooltips.
+
+## Limits
+
+- First-party fraud fingerprinting (e.g. GOV.UK One Login) can be blurred, not cleanly blocked. Use Trust if a login breaks.
+- DOM-based font probing (`offsetWidth` on hidden spans) isn't intercepted. In Protect mode, canvas font probes see every font as installed.
+- Server-side signals (IP address, TLS/HTTP fingerprints) are beyond any extension.
+- Determined scripts can detect that values are blurred. That tells them you use a privacy tool, not who you are.
+- Domain grouping uses a short built-in suffix list, not the full Public Suffix List.
+- Disconnect's list is licensed CC BY-NC-SA 4.0: fine for personal use; keep the attribution if you redistribute.

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fingerprint Guard</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="popup">
+  <header>
+    <div class="gauge" id="gauge"><span id="score">–</span></div>
+    <div>
+      <h1 id="verdict">Checking…</h1>
+      <div class="site" id="site"></div>
+    </div>
+  </header>
+
+  <section>
+    <h2>Mode for this site</h2>
+    <div class="seg" role="group" aria-label="Mode">
+      <button data-mode="protect" aria-pressed="false" title="Blur your fingerprint here">Protect</button>
+      <button data-mode="observe" aria-pressed="false" title="Report only — use for sites whose login breaks">Trust</button>
+      <button data-mode="" aria-pressed="false" title="Use the default from settings">Default</button>
+    </div>
+    <div class="hint" id="modeHint"></div>
+    <button class="btn primary reload" id="reload">Reload page to apply</button>
+  </section>
+
+  <section>
+    <h2>Why this score</h2>
+    <ul id="reasons"><li class="empty">Nothing yet</li></ul>
+  </section>
+
+  <section>
+    <h2>Scripts doing it</h2>
+    <ul id="scripts"><li class="empty">None detected</li></ul>
+  </section>
+
+  <section>
+    <h2>Where data went after probing</h2>
+    <ul id="dests"><li class="empty">No outgoing data seen</li></ul>
+  </section>
+
+  <footer>
+    <a href="#" id="openDashboard">Dashboard</a>
+    <span id="status"></span>
+    <a href="#" id="openOptions">Settings</a>
+  </footer>
+  <script src="popup.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fingerprint Guard — test page</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; max-width: 760px; margin: 30px auto; padding: 0 16px; }
+  code, pre { font-family: ui-monospace, monospace; font-size: 12px; }
+  pre { background: #f3f4f6; padding: 12px; border-radius: 8px; overflow: auto; }
+  #hash { font-size: 18px; font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>Fingerprinting test page</h1>
+<p>This page does what a commercial fingerprinting script does, then hashes the result. Reload: the hash should stay the same on this site in protect mode, but the canvas/audio/GPU values differ from your real ones and from other sites.</p>
+<p>Fingerprint hash: <span id="hash">computing…</span></p>
+<pre id="out"></pre>
+<script>
+(async () => {
+  const fp = {};
+  // Canvas
+  const c = document.createElement('canvas'); c.width = 240; c.height = 60;
+  const x = c.getContext('2d');
+  x.textBaseline = 'top'; x.font = '16px Arial'; x.fillStyle = '#f60'; x.fillRect(100, 1, 62, 20);
+  x.fillStyle = '#069'; x.fillText('Cwm fjordbank glyphs vext quiz 😃', 2, 15);
+  fp.canvas = c.toDataURL().slice(-40);
+  // WebGL
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    fp.gpuVendor = ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : 'n/a';
+    fp.gpuRenderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'n/a';
+    fp.glExtensions = (gl.getSupportedExtensions() || []).length;
+  } catch (e) { fp.webgl = 'error'; }
+  // Audio
+  try {
+    const ac = new OfflineAudioContext(1, 5000, 44100);
+    const osc = ac.createOscillator(); osc.type = 'triangle'; osc.frequency.value = 10000;
+    const comp = ac.createDynamicsCompressor();
+    osc.connect(comp); comp.connect(ac.destination); osc.start(0);
+    const buf = await ac.startRendering();
+    const d = buf.getChannelData(0); let s = 0; for (let i = 4500; i < 5000; i++) s += Math.abs(d[i]);
+    fp.audio = s.toString();
+  } catch (e) { fp.audio = 'error'; }
+  // Fonts
+  const fonts = ['Arial','Verdana','Times New Roman','Courier New','Georgia','Palatino','Garamond','Bookman','Comic Sans MS','Trebuchet MS','Arial Black','Impact','Ubuntu','Cantarell','DejaVu Sans','Liberation Sans','Noto Sans','Fira Code','JetBrains Mono','Segoe UI','Calibri','Cambria','Consolas','Helvetica','Menlo'];
+  const m = document.createElement('canvas').getContext('2d');
+  const found = [];
+  for (const f of fonts) { m.font = `72px '${f}', monospace`; const w1 = m.measureText('mmmmmmmmmmlli').width; m.font = '72px monospace'; const w0 = m.measureText('mmmmmmmmmmlli').width; if (w1 !== w0) found.push(f); }
+  fp.fonts = found.length;
+  // Hardware & browser
+  fp.cores = navigator.hardwareConcurrency; fp.memory = navigator.deviceMemory;
+  fp.platform = navigator.platform; fp.languages = navigator.languages.join(',');
+  fp.screen = [screen.width, screen.height, screen.availWidth, screen.availHeight, screen.colorDepth].join('x');
+  try { fp.uach = await navigator.userAgentData.getHighEntropyValues(['platformVersion', 'model', 'fullVersionList']); } catch { fp.uach = 'n/a'; }
+  try { const devs = await navigator.mediaDevices.enumerateDevices(); fp.devices = devs.length; } catch { fp.devices = 'n/a'; }
+  try { fp.camPerm = (await navigator.permissions.query({ name: 'camera' })).state; } catch { fp.camPerm = 'n/a'; }
+  try { const b = await navigator.getBattery(); fp.battery = b.level + '/' + b.charging; } catch { fp.battery = 'n/a'; }
+  try { new RTCPeerConnection(); fp.webrtc = 'yes'; } catch { fp.webrtc = 'n/a'; }
+
+  const json = JSON.stringify(fp);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(json));
+  const hash = [...new Uint8Array(digest)].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
+  document.getElementById('hash').textContent = hash;
+  document.getElementById('out').textContent = JSON.stringify(fp, null, 2);
+  window.__fp = { hash, fp };
+  // Simulate sending it off, like a real collector.
+  try { navigator.sendBeacon('/collect', json); } catch {}
+})();
+</script>
+</body>
+</html>
