@@ -34,3 +34,13 @@ jobs:
       - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
         with:
           category: /language:${{ matrix.language }}
+          output: sarif-results
+      - name: Summarise findings
+        if: always()
+        run: |
+          for f in sarif-results/*.sarif; do
+            jq -r '.runs[].results[] | "\(.level // "warning")  \(.ruleId)  \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)  \(.message.text | split("\n")[0])"' "$f"
+          done | tee findings.txt
+          n=$(wc -l < findings.txt)
+          echo "CodeQL findings (${{ matrix.language }}): $n"
+          { echo "### CodeQL (${{ matrix.language }}): $n finding(s)"; sed 's/^/- /' findings.txt; } >> "$GITHUB_STEP_SUMMARY"
