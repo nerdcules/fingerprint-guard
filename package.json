@@ -12,10 +12,10 @@
     "security": "npm run lint && npm audit --audit-level=moderate"
   },
   "devDependencies": {
-    "eslint": "^9.39.5",
+    "eslint": "^10.17.0",
     "eslint-plugin-no-unsanitized": "^4.1.5",
     "eslint-plugin-security": "^4.2.1",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "playwright-core": "^1.49.0"
   }
 }
